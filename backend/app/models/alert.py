@@ -1,11 +1,12 @@
 from sqlalchemy import Column, String, DateTime, Float, ForeignKey, Enum as SQLEnum, Boolean
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
-from datetime import datetime, timedelta
+from datetime import timedelta
 import uuid
 import enum
 
 from app.core.database import Base
+from app.core.clock import utcnow
 
 
 class AlertType(str, enum.Enum):
@@ -27,6 +28,13 @@ class AlertStatus(str, enum.Enum):
     RESOLVED = "resolved"
     EXPIRED = "expired"
     FLAGGED = "flagged"
+
+
+def _enum_values(enum_cls):
+    # Store the lowercase values ("lights_on") the Postgres enum was created with.
+    # Without this SQLAlchemy sends the member names ("LIGHTS_ON") and Postgres
+    # rejects every new alert.
+    return [member.value for member in enum_cls]
 
 
 # Alert expiry in days (GDPR compliance - auto-delete)
@@ -51,13 +59,13 @@ class Alert(Base):
     
     # Alert type (predefined only) - uses existing Postgres enum "alert_type"
     alert_type = Column(
-        SQLEnum(AlertType, name="alert_type", create_type=False),
+        SQLEnum(AlertType, name="alert_type", create_type=False, values_callable=_enum_values),
         nullable=False
     )
     
     # Alert status - uses existing Postgres enum "alert_status"
     status = Column(
-        SQLEnum(AlertStatus, name="alert_status", create_type=False),
+        SQLEnum(AlertStatus, name="alert_status", create_type=False, values_callable=_enum_values),
         default=AlertStatus.ACTIVE
     )
     
@@ -66,10 +74,10 @@ class Alert(Base):
     longitude = Column(Float, nullable=False)
     
     # Timestamps (timezone-aware to match Postgres schema)
-    created_at = Column(DateTime(timezone=True), default=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
     expires_at = Column(
         DateTime(timezone=True), 
-        default=lambda: datetime.utcnow() + timedelta(days=ALERT_EXPIRY_DAYS)
+        default=lambda: utcnow() + timedelta(days=ALERT_EXPIRY_DAYS)
     )
     
     # Notification tracking
@@ -88,7 +96,7 @@ class Alert(Base):
     
     @property
     def is_expired(self) -> bool:
-        return datetime.utcnow() > self.expires_at
+        return utcnow() > self.expires_at
     
     def __repr__(self):
         return f"<Alert {self.alert_type.value} for vehicle {str(self.vehicle_id)[:8]}...>"

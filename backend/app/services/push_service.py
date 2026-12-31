@@ -1,14 +1,27 @@
-import httpx
-from typing import List, Optional
-from datetime import datetime
+import logging
 import uuid
+from typing import List
 
-from sqlalchemy.ext.asyncio import AsyncSession
+import httpx
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.push_token import PushToken
+from app.core.clock import utcnow
+from app.core.config import settings
 from app.models.alert import Alert, AlertType
+from app.models.push_token import PushToken
 
+
+log = logging.getLogger("vizinhoalert.push")
+
+EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send"
+# Android notification channel created by the app (lib/pushNotifications.ts).
+ANDROID_CHANNEL_ID = "alerts"
+# A token that keeps failing is switched off so we stop sending to it.
+MAX_TOKEN_FAILURES = 5
+
+# Swapped out in tests.
+http_client_factory = httpx.AsyncClient
 
 ALERT_TYPE_MESSAGES = {
     AlertType.LIGHTS_ON: "Your vehicle's lights appear to be on",
@@ -22,81 +35,78 @@ ALERT_TYPE_MESSAGES = {
 }
 
 
+def build_messages(tokens: List[PushToken], alert: Alert, vehicle_nickname: str | None = None) -> List[dict]:
+    body = ALERT_TYPE_MESSAGES.get(alert.alert_type, "New alert for your vehicle")
+    title = f"VizinhoAlert · {vehicle_nickname}" if vehicle_nickname else "VizinhoAlert"
+    return [
+        {
+            "to": token.token,
+            "title": title,
+            "body": body,
+            "data": {"alert_id": str(alert.id), "alert_type": alert.alert_type.value},
+            "sound": "default",
+            "priority": "high",
+            "channelId": ANDROID_CHANNEL_ID,
+        }
+        for token in tokens
+    ]
+
+
+def apply_tickets(tokens: List[PushToken], tickets: List[dict]) -> int:
+    """
+    Record Expo's per-message answer on each token. Returns how many were accepted.
+    Expo answers 200 even when individual messages fail, so each ticket is checked.
+    """
+    accepted = 0
+    now = utcnow()
+    for token, ticket in zip(tokens, tickets):
+        if ticket.get("status") == "ok":
+            accepted += 1
+            token.last_success_at = now
+            token.failure_count = 0
+            continue
+        error = (ticket.get("details") or {}).get("error")
+        token.failure_count = (token.failure_count or 0) + 1
+        if error == "DeviceNotRegistered" or token.failure_count >= MAX_TOKEN_FAILURES:
+            # The app was uninstalled or the token is dead: stop sending to it.
+            token.is_active = False
+        log.info("push ticket error=%s message=%s", error, ticket.get("message"))
+    return accepted
+
+
 async def send_push_notification(
     db: AsyncSession,
     device_id: uuid.UUID,
     alert: Alert,
+    vehicle_nickname: str | None = None,
 ) -> bool:
-    """
-    Send push notification to a device about an alert.
-    Uses Expo Push Notification service.
-    device_id should be a UUID object.
-    """
-    # Get active push tokens for device
+    """Push an alert to every active token of the vehicle owner's device(s)."""
     result = await db.execute(
-        select(PushToken).where(
-            PushToken.device_id == device_id,
-            PushToken.is_active == True
-        )
+        select(PushToken).where(PushToken.device_id == device_id, PushToken.is_active.is_(True))
     )
-    tokens = result.scalars().all()
-    
+    tokens = list(result.scalars().all())
     if not tokens:
         return False
-    
-    # Prepare notification payload
-    message = ALERT_TYPE_MESSAGES.get(alert.alert_type, "New alert for your vehicle")
-    
-    notifications = []
-    for token in tokens:
-        notifications.append({
-            "to": token.token,
-            "title": "VizinhoAlert",
-            "body": message,
-            "data": {
-                "alert_id": str(alert.id),  # Convert UUID to string for JSON
-                "alert_type": alert.alert_type.value,
-            },
-            "sound": "default",
-            "priority": "high",
-        })
-    
-    # Send via Expo Push API
+
+    headers = {"Accept": "application/json", "Content-Type": "application/json"}
+    if settings.EXPO_ACCESS_TOKEN:
+        headers["Authorization"] = f"Bearer {settings.EXPO_ACCESS_TOKEN}"
+
     try:
-        async with httpx.AsyncClient() as client:
-            response = await client.post(
-                "https://exp.host/--/api/v2/push/send",
-                json=notifications,
-                headers={
-                    "Accept": "application/json",
-                    "Content-Type": "application/json",
-                },
-                timeout=10.0,
-            )
-            
-            if response.status_code == 200:
-                # Update alert notification status
-                alert.notification_sent_at = datetime.utcnow()
-                return True
-                
-    except Exception as e:
-        print(f"Push notification error: {e}")
-        
+        async with http_client_factory(timeout=10.0) as client:
+            response = await client.post(EXPO_PUSH_URL, json=build_messages(tokens, alert, vehicle_nickname), headers=headers)
+    except httpx.HTTPError as exc:
+        log.warning("push send failed: %s", exc)
+        return False
+
+    if response.status_code != 200:
+        log.warning("push send rejected: HTTP %s %s", response.status_code, response.text[:200])
+        return False
+
+    tickets = (response.json() or {}).get("data") or []
+    if isinstance(tickets, dict):  # a single message gets a single ticket object
+        tickets = [tickets]
+    if apply_tickets(tokens, tickets) > 0:
+        alert.notification_sent_at = utcnow()
+        return True
     return False
-
-
-async def deactivate_invalid_tokens(
-    db: AsyncSession,
-    invalid_tokens: List[str]
-) -> None:
-    """Deactivate push tokens that are no longer valid"""
-    if not invalid_tokens:
-        return
-        
-    result = await db.execute(
-        select(PushToken).where(PushToken.token.in_(invalid_tokens))
-    )
-    tokens = result.scalars().all()
-    
-    for token in tokens:
-        token.is_active = False

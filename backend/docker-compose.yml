@@ -1,25 +1,31 @@
-version: '3.8'
-
 services:
   api:
     build: .
     ports:
+      # Only the local tunnel / reverse proxy reaches the API.
       - "127.0.0.1:8000:8000"
     environment:
-      - DATABASE_URL=postgresql+asyncpg://vizinho:vizinho_secret@db:5432/vizinhoalert
-      - JWT_SECRET_KEY=${JWT_SECRET_KEY}
-      - APP_ENV=development
-      - DEBUG=true
+      - DATABASE_URL=postgresql+asyncpg://vizinho:${POSTGRES_PASSWORD:-vizinho_secret}@db:5432/vizinhoalert
+      # Required: the API refuses to start in production without a real secret.
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY:-}
+      - APP_ENV=${APP_ENV:-production}
+      - DEBUG=${DEBUG:-false}
     depends_on:
       db:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
     restart: unless-stopped
 
   db:
     image: postgres:15-alpine
     environment:
       - POSTGRES_USER=vizinho
-      - POSTGRES_PASSWORD=vizinho_secret
+      # Only used when the volume is first created; changing it later needs ALTER USER.
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-vizinho_secret}
       - POSTGRES_DB=vizinhoalert
     volumes:
       - postgres_data:/var/lib/postgresql/data

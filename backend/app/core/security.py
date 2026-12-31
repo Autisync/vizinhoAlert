@@ -1,18 +1,18 @@
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 import hashlib
 import secrets
 import uuid
 
-from jose import JWTError, jwt
-from passlib.context import CryptContext
+import jwt
+from jwt import InvalidTokenError
 from fastapi import HTTPException, status, Depends
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 
 from app.core.config import settings
+from app.core.plate_validation import normalize_plate
 
 
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 security = HTTPBearer()
 
 
@@ -24,8 +24,7 @@ def hash_vehicle_id(vehicle_id: str) -> str:
     """
     # Normalize before hashing to ensure consistency
     # "ab-12 cde" and "AB12CDE" will produce the same hash
-    from app.core.license_plate import normalize_license_plate
-    normalized = normalize_license_plate(vehicle_id)
+    normalized = normalize_plate(vehicle_id)
     return hashlib.sha256(f"{settings.VEHICLE_HASH_PEPPER}{normalized}".encode()).hexdigest()
 
 
@@ -44,12 +43,9 @@ def create_access_token(device_id: uuid.UUID, expires_delta: Optional[timedelta]
     # Store UUID as string in JWT
     to_encode = {"sub": str(device_id), "type": "device"}
     
-    if expires_delta:
-        expire = datetime.utcnow() + expires_delta
-    else:
-        expire = datetime.utcnow() + timedelta(minutes=settings.JWT_ACCESS_TOKEN_EXPIRE_MINUTES)
-    
-    to_encode.update({"exp": expire, "iat": datetime.utcnow()})
+    now = datetime.now(timezone.utc)
+    expire = now + (expires_delta or timedelta(minutes=settings.JWT_ACCESS_TOKEN_EXPIRE_MINUTES))
+    to_encode.update({"exp": expire, "iat": now})
     
     encoded_jwt = jwt.encode(
         to_encode, 
@@ -77,13 +73,13 @@ def verify_token(credentials: HTTPAuthorizationCredentials = Depends(security)) 
         )
         device_id_str: str = payload.get("sub")
         
-        if device_id_str is None:
+        if device_id_str is None or payload.get("type") != "device":
             raise credentials_exception
         
         # Parse and return as UUID
         return uuid.UUID(device_id_str)
         
-    except (JWTError, ValueError):
+    except (InvalidTokenError, ValueError):
         raise credentials_exception
 
 
@@ -106,5 +102,5 @@ def verify_token_optional(
         if device_id_str is None:
             return None
         return uuid.UUID(device_id_str)
-    except (JWTError, ValueError):
+    except (InvalidTokenError, ValueError):
         return None

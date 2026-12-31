@@ -8,7 +8,7 @@ import {
   Animated,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { Settings, QrCode, Car } from "lucide-react-native";
 
 import { Alert } from "@/types/alerts";
@@ -16,50 +16,65 @@ import {
   ensureAuthenticated,
   fetchMyAlerts,
 } from "@/lib/api";
-import { setupPushNotifications } from "@/lib/pushNotifications";
+import { onAlertReceived, setupPushNotifications } from "@/lib/pushNotifications";
 import { AlertCard } from "@/components/AlertCard";
 import { EmptyState } from "@/components/EmptyState";
 
 export default function HomeScreen() {
   const router = useRouter();
+  const { alert: highlightedAlertId } = useLocalSearchParams<{ alert?: string }>();
   const [loading, setLoading] = useState(true);
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const pushSetupDone = React.useRef(false);
 
   const fadeAnims = React.useRef<Animated.Value[]>([]).current;
 
-  const loadAlerts = async () => {
+  const loadAlerts = useCallback(async () => {
     try {
-      // Ensure authenticated (no location required for inbox)
       await ensureAuthenticated();
 
-      // Setup push notifications (runs once per device, gracefully handles Expo Go)
-      try {
-        await setupPushNotifications();
-      } catch (pushError) {
-        // Don't fail the entire load if push setup fails
-        console.warn("[VizinhoAlert] Push notification setup skipped:", pushError);
+      // Once per launch: permission prompt (first time) and token upload.
+      if (!pushSetupDone.current) {
+        pushSetupDone.current = true;
+        setupPushNotifications();
       }
 
-      // Fetch alerts from backend
       const apiAlerts = await fetchMyAlerts();
       setAlerts(apiAlerts);
-    } catch (error) {
+      setLoadError(null);
+    } catch (error: any) {
       console.error("Error loading alerts:", error);
-      setAlerts([]);
+      // Keep what's on screen; say what went wrong instead of showing "No alerts".
+      setLoadError(error?.message ?? "Couldn't reach VizinhoAlert. Pull down to try again.");
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     await loadAlerts();
     setRefreshing(false);
-  }, []);
+  }, [loadAlerts]);
 
+  // Reload whenever the inbox comes back into view (after scanning, settings, a tapped notification).
+  useFocusEffect(
+    useCallback(() => {
+      loadAlerts();
+    }, [loadAlerts, highlightedAlertId])
+  );
+
+  // A new alert arrived while the app is open.
   useEffect(() => {
-    loadAlerts();
+    let unsubscribe = () => {};
+    onAlertReceived(() => loadAlerts()).then((fn) => (unsubscribe = fn));
+    return () => unsubscribe();
+  }, [loadAlerts]);
+
+  const updateAlert = useCallback((updated: Alert) => {
+    setAlerts((current) => current.map((a) => (a.id === updated.id ? updated : a)));
   }, []);
 
   useEffect(() => {
@@ -131,8 +146,14 @@ export default function HomeScreen() {
           }
           showsVerticalScrollIndicator={false}
         >
+          {loadError ? (
+            <Pressable onPress={onRefresh} className="bg-urgent/15 border border-urgent/40 rounded-lg p-4 mb-4">
+              <Text className="text-foreground text-sm">{loadError}</Text>
+              <Text className="text-muted text-xs mt-1">Tap to try again</Text>
+            </Pressable>
+          ) : null}
           {alerts.length === 0 ? (
-            <EmptyState />
+            loadError ? null : <EmptyState />
           ) : (
             alerts.map((alert, index) => (
               <Animated.View
@@ -141,7 +162,11 @@ export default function HomeScreen() {
                   opacity: fadeAnims[index] || 1,
                 }}
               >
-                <AlertCard alert={alert} />
+                <AlertCard
+                  alert={alert}
+                  onChange={updateAlert}
+                  highlighted={alert.id === highlightedAlertId}
+                />
               </Animated.View>
             ))
           )}

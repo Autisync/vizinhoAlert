@@ -1,104 +1,58 @@
-import time
-from dataclasses import dataclass
-from typing import Dict, Tuple, Optional
+import ipaddress
+from functools import lru_cache
+from typing import List
 
+from fastapi import Request
 from slowapi import Limiter
-from slowapi.util import get_remote_address
-from fastapi import Request, HTTPException
 
 from app.core.config import settings
 
 
+@lru_cache()
+def _trusted_networks() -> List[ipaddress._BaseNetwork]:
+    nets = []
+    for part in settings.TRUSTED_PROXIES.split(","):
+        part = part.strip()
+        if part:
+            nets.append(ipaddress.ip_network(part, strict=False))
+    return nets
+
+
+def _is_trusted_proxy(host: str) -> bool:
+    try:
+        addr = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return any(addr in net for net in _trusted_networks())
+
+
 def get_client_ip(request: Request) -> str:
     """
-    Get client IP, preferring Cloudflare/proxy headers.
+    The caller's IP. Proxy headers count only when the request reached us through
+    a trusted proxy (Cloudflare tunnel / reverse proxy on the same host or network).
     """
-    # If behind Cloudflare, prefer CF-Connecting-IP
+    peer = request.client.host if request.client else "unknown"
+    if not _is_trusted_proxy(peer):
+        return peer
+
     cf_ip = request.headers.get("CF-Connecting-IP")
     if cf_ip:
-        return cf_ip
+        return cf_ip.strip()
 
-    # X-Forwarded-For for reverse proxies
     xff = request.headers.get("X-Forwarded-For")
     if xff:
-        return xff.split(",")[0].strip()
+        # The right-most address not belonging to our own proxies is the real client.
+        for hop in reversed([h.strip() for h in xff.split(",") if h.strip()]):
+            if not _is_trusted_proxy(hop):
+                return hop
 
-    return request.client.host if request.client else "unknown"
+    return peer
 
 
-def get_device_id_or_ip(request: Request) -> str:
-    """Get device ID from token or fall back to IP"""
-    # Try to get device_id from request state (set by auth middleware)
-    device_id = getattr(request.state, "device_id", None)
-    if device_id:
-        return f"device:{device_id}"
-    
-    # Fall back to IP address
+def get_rate_limit_key(request: Request) -> str:
     return f"ip:{get_client_ip(request)}"
 
 
-# slowapi-based limiter (requires Redis for multi-replica)
-limiter = Limiter(key_func=get_device_id_or_ip)
-
-
-def rate_limit_per_minute():
-    """Standard rate limit decorator"""
-    return limiter.limit(f"{settings.RATE_LIMIT_PER_MINUTE}/minute")
-
-
-def rate_limit_alerts():
-    """Alert-specific rate limit (more restrictive)"""
-    return limiter.limit(f"{settings.RATE_LIMIT_ALERTS_PER_HOUR}/hour")
-
-
-# ============================================================
-# In-Memory Rate Limiter (no Redis required, single instance)
-# ============================================================
-
-@dataclass
-class RateLimitRule:
-    """Define a rate limit rule"""
-    window_seconds: int
-    max_requests: int
-
-
-# In-memory store: key -> (count, window_start_timestamp)
-_memory_store: Dict[str, Tuple[int, float]] = {}
-
-
-def rate_limit_memory(request: Request, key_suffix: str, rule: RateLimitRule) -> None:
-    """
-    In-memory rate limiter (works without Redis).
-    
-    Raises HTTPException 429 if rate limit exceeded.
-    
-    Args:
-        request: FastAPI request object
-        key_suffix: Unique key suffix per endpoint (e.g., "auth_register")
-        rule: RateLimitRule with window_seconds and max_requests
-    
-    Usage:
-        rate_limit_memory(request, "vehicle_register", RateLimitRule(60, 20))
-    """
-    now = time.time()
-    ip = get_client_ip(request)
-    key = f"{ip}:{key_suffix}"
-
-    count, start = _memory_store.get(key, (0, now))
-    
-    # Reset window if expired
-    if now - start >= rule.window_seconds:
-        _memory_store[key] = (1, now)
-        return
-
-    # Check if over limit
-    if count >= rule.max_requests:
-        retry_after = int(rule.window_seconds - (now - start))
-        raise HTTPException(
-            status_code=429,
-            detail=f"Too many requests. Try again in {retry_after}s.",
-            headers={"Retry-After": str(retry_after)},
-        )
-
-    # Increment counter
-    _memory_store[key] = (count + 1, start)
+# In-memory limits: fine for the single API container. With several replicas,
+# point slowapi at Redis (storage_uri) so they share counters.
+limiter = Limiter(key_func=get_rate_limit_key)

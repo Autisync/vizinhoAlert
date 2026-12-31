@@ -7,7 +7,10 @@ import uuid
 from app.core.database import get_db
 from app.core.security import hash_vehicle_id, verify_token
 from app.core.rate_limiter import limiter
-from app.core.plate_validation import detect_country, normalize_plate
+from app.api.deps import get_active_device
+from app.core.plate_validation import normalize_plate
+from app.models.device import Device
+from sqlalchemy import func
 from app.models.vehicle import Vehicle
 from app.schemas.vehicle import (
     VehicleRegisterRequest,
@@ -19,13 +22,15 @@ from app.services.qr_service import generate_qr_code
 
 router = APIRouter()
 
+MAX_VEHICLES_PER_DEVICE = 5
+
 
 @router.post("", response_model=VehicleResponse, status_code=status.HTTP_201_CREATED)
 @limiter.limit("10/minute")  # Rate limit for brute-force protection
 async def register_vehicle(
     request: Request,
     data: VehicleRegisterRequest,
-    device_id: uuid.UUID = Depends(verify_token),
+    owner: Device = Depends(get_active_device),
     db: AsyncSession = Depends(get_db),
 ):
     """
@@ -53,12 +58,20 @@ async def register_vehicle(
     if existing:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Vehicle already registered"
+            detail="This vehicle is already registered"
+            + (" on this phone" if existing.device_id == owner.id else ""),
+        )
+
+    owned = await db.scalar(select(func.count(Vehicle.id)).where(Vehicle.device_id == owner.id))
+    if (owned or 0) >= MAX_VEHICLES_PER_DEVICE:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"You can register up to {MAX_VEHICLES_PER_DEVICE} vehicles",
         )
     
     # Create vehicle - device_id is already a UUID object
     vehicle = Vehicle(
-        device_id=device_id,
+        device_id=owner.id,
         vehicle_id_hash=vehicle_hash,
         qr_code_token=secrets.token_urlsafe(32),
         nickname=data.nickname,
@@ -89,8 +102,8 @@ async def list_vehicles(
     result = await db.execute(
         select(Vehicle).where(
             Vehicle.device_id == device_id,
-            Vehicle.is_active == True
-        )
+            Vehicle.is_active.is_(True)
+        ).order_by(Vehicle.created_at)
     )
     vehicles = result.scalars().all()
     return vehicles

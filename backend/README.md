@@ -27,6 +27,7 @@ Privacy-first community car alert system API for European communities.
 backend/
 ├── app/
 │   ├── api/
+│   │   ├── deps.py            # Loads the calling device; refuses deleted or banned ones
 │   │   └── routes/
 │   │       ├── auth.py        # Device registration/login
 │   │       ├── vehicles.py    # Vehicle CRUD + QR codes
@@ -34,10 +35,12 @@ backend/
 │   │       ├── push.py        # Push token management
 │   │       └── health.py      # Health checks
 │   ├── core/
-│   │   ├── config.py          # Settings
+│   │   ├── config.py          # Settings + production safety check
+│   │   ├── clock.py           # Timezone-aware utcnow()
 │   │   ├── database.py        # DB connection
 │   │   ├── security.py        # JWT + hashing
-│   │   └── rate_limiter.py    # Rate limiting
+│   │   ├── plate_validation.py # Plate rules (GB, IE, EU)
+│   │   └── rate_limiter.py    # Rate limiting, trusted-proxy client IP
 │   ├── models/
 │   │   ├── device.py
 │   │   ├── vehicle.py
@@ -46,12 +49,14 @@ backend/
 │   ├── schemas/               # Pydantic models
 │   ├── services/
 │   │   ├── qr_service.py
-│   │   ├── push_service.py
-│   │   └── cleanup_service.py
+│   │   ├── push_service.py    # Expo push + per-ticket error handling
+│   │   └── cleanup_service.py # Retention job (runs inside the API)
 │   └── main.py
 ├── migrations/
 │   └── 001_initial_schema.sql
+├── tests/
 ├── requirements.txt
+├── requirements-dev.txt
 ├── Dockerfile
 ├── docker-compose.yml
 └── .env.example
@@ -114,10 +119,13 @@ uvicorn app.main:app --reload
 - `POST /api/v1/alerts` - Create alert (scan QR)
 - `GET /api/v1/alerts` - List alerts for my vehicles
 - `GET /api/v1/alerts/{id}` - Get alert details
+- `POST /api/v1/alerts/{id}/acknowledge` - Owner: "On my way"
+- `POST /api/v1/alerts/{id}/resolve` - Owner: "Sorted"
+- `POST /api/v1/alerts/{id}/report` - Owner: report a false or abusive alert (`{"reason": "false_alert" | "harassment" | "spam"}`)
 
 ### Push Notifications
 - `POST /api/v1/push/token` - Register push token
-- `DELETE /api/v1/push/token` - Remove push token
+- `DELETE /api/v1/push/token` - Remove push token (token in the JSON body)
 
 ### Health
 - `GET /api/v1/health` - API health check
@@ -190,64 +198,62 @@ if (pushToken) {
 
 1. **No Personal Data**: Only device UUIDs and hashed vehicle IDs stored
 2. **One-Way Hashing**: Vehicle identifiers cannot be reversed
-3. **Auto-Deletion**: Alerts expire after 30 days, devices after 90 days inactive
+3. **Auto-Deletion** (runs inside the API every `CLEANUP_INTERVAL_MINUTES`): alerts after 30 days; phones with no vehicles 90 days after they were last seen; phones that own a vehicle after 365 days without opening the app (the app checks in on every launch)
 4. **Right to Erasure**: DELETE /auth/me removes all data
 5. **Data Minimization**: Only essential data collected
 6. **EU Hosting**: Designed for EU-hosted PostgreSQL
 
-## Rate Limits
+## Rate Limits and Anti-Abuse
 
-Built-in rate limiting protects against brute-force attacks:
+| What | Limit |
+|------|-------|
+| POST /auth/register | 20/minute per IP |
+| POST /vehicles | 10/minute per IP, 5 vehicles per phone |
+| POST /alerts | 30/minute per IP |
+| Alerts from one phone | `RATE_LIMIT_ALERTS_PER_HOUR` (10) per hour |
+| Same phone, same vehicle | one alert per `ALERT_COOLDOWN_MINUTES` (15) |
+| Reported alerts | each report costs the sender 25 trust points; at 25 or below the phone is blocked from sending for 7 days |
 
-| Endpoint | Limit | Protection |
-|----------|-------|------------|
-| POST /api/v1/auth/register | 20/minute per IP | Prevent token farming |
-| POST /api/v1/vehicles | 10/minute per IP | Prevent plate brute-forcing |
-| POST /api/v1/alerts | 30/minute per IP | Prevent spam alerts |
-| General API | 60/minute per device | Standard protection |
-
-### Response Headers
-
-Rate-limited responses include:
-- `Retry-After`: Seconds to wait before retrying
-- `X-RateLimit-Limit`: Maximum requests allowed
-- `X-RateLimit-Remaining`: Requests remaining in window
-- `X-RateLimit-Reset`: Unix timestamp when limit resets
-
-### Configuration via Environment Variables
-
-```bash
-# Default rate limit (requests per window)
-RATE_LIMIT_DEFAULT=60
-
-# Default window in seconds
-RATE_LIMIT_WINDOW=60
-
-# Trust proxy headers (X-Forwarded-For, CF-Connecting-IP)
-TRUST_PROXY=true
-```
-
-Returns HTTP 429 with JSON body when limit exceeded:
-```json
-{
-  "detail": "Rate limit exceeded. Try again in 30 seconds.",
-  "retry_after": 30
-}
-```
+Limits return HTTP 429 with a `detail` message. The client IP comes from
+`CF-Connecting-IP` / `X-Forwarded-For` only when the request arrives from
+`TRUSTED_PROXIES` (the local tunnel or reverse proxy), so a direct caller can't fake it.
 
 ## Environment Variables
+
+See `.env.example` for the full list. The important ones:
 
 | Variable | Description | Default |
 |----------|-------------|---------|
 | DATABASE_URL | PostgreSQL connection string | - |
-| JWT_SECRET_KEY | Secret for JWT signing (min 32 chars) | - |
-| JWT_ACCESS_TOKEN_EXPIRE_MINUTES | Token expiry | 10080 (7 days) |
-| DEVICE_HASH_PEPPER | Pepper for device ID hashing (min 32 chars) | - |
-| VEHICLE_HASH_PEPPER | Pepper for vehicle ID hashing (min 32 chars) | - |
-| RATE_LIMIT_PER_MINUTE | General rate limit | 60 |
-| RATE_LIMIT_ALERTS_PER_HOUR | Alert creation limit | 10 |
-| QR_CODE_BASE_URL | Base URL for QR codes | https://vizinhoalert.eu/vehicle |
-| DEBUG | Enable debug mode | false |
+| JWT_SECRET_KEY | Secret for JWT signing. **Required in production** (32+ chars); the API refuses to start without it | - |
+| DEVICE_HASH_PEPPER / VEHICLE_HASH_PEPPER | Hash peppers. Set once, never change: changing them orphans every phone and vehicle | example values |
+| APP_ENV | `production` turns on the startup safety check | development |
+| DEBUG | Shows /docs and error details. Keep `false` in production | false |
+| RATE_LIMIT_ALERTS_PER_HOUR | Alerts one phone may send per hour | 10 |
+| ALERT_COOLDOWN_MINUTES | Gap between alerts from one phone to one vehicle | 15 |
+| TRUSTED_PROXIES | Networks whose proxy headers are believed | loopback + private ranges |
+| EXPO_ACCESS_TOKEN | Only with Expo "enhanced push security" | empty |
+| CLEANUP_INTERVAL_MINUTES | Retention job interval, 0 = off | 60 |
+| QR_CODE_BASE_URL | Base URL printed in the QR stickers | https://vizinhoalert.eu/vehicle |
+
+## Deploying
+
+```bash
+cd backend
+cp .env.example .env      # first time only; fill in JWT_SECRET_KEY (and the peppers on a NEW install)
+docker compose up -d --build
+curl -s http://127.0.0.1:8000/api/v1/health
+```
+
+The schema is created automatically on an empty database (from `migrations/001_initial_schema.sql`).
+
+## Tests
+
+```bash
+pip install -r requirements-dev.txt
+pytest                                         # unit tests
+TEST_DATABASE_URL=postgresql+asyncpg://postgres@localhost:5432/vizinhoalert_test pytest   # + API tests on a throwaway database
+```
 
 ## License Plate Validation
 
@@ -289,22 +295,6 @@ Example: `"ab-12 cde"` → `"AB12CDE"`
 - One-way hash (cannot be reversed)
 - Privacy-first design
 
-### Normalization
-
-All plates are normalized before validation and hashing:
-- Converted to uppercase
-- Whitespace trimmed
-- Spaces, dashes, dots removed
-
-Example: `"ab-12 cde"` → `"AB12CDE"`
-
-### Privacy
-
-**Raw license plates are NEVER stored.** Only a SHA-256 hash is saved, ensuring:
-- Consistent hashing regardless of input format
-- One-way hash (cannot be reversed)
-- Privacy-first approach
-
 ## Developer Testing
 
 ### Quick Test with curl
@@ -343,8 +333,8 @@ Response (note: plate normalized, country auto-detected):
   "nickname": "My Car",
   "is_active": true,
   "created_at": "2024-01-15T10:30:00Z",
-  "country_code": "UK",
-  "country_name": "United Kingdom (DVLA)"
+  "country_code": "GB",
+  "country_name": "Great Britain (DVLA)"
 }
 ```
 
@@ -359,7 +349,7 @@ curl -X POST http://localhost:8000/api/v1/vehicles \
 Response:
 ```json
 {
-  "detail": [{"msg": "Value error, Invalid license plate format for UK or EU", ...}]
+  "detail": [{"msg": "Value error, Invalid license plate format: too long", ...}]
 }
 ```
 
@@ -480,7 +470,8 @@ done
 ### 5. Run Backend Tests
 ```bash
 cd backend
-pytest tests/test_license_plate.py -v
+pip install -r requirements-dev.txt
+pytest -v
 ```
 
 ## License

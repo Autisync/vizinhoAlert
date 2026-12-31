@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field, field_serializer
+from pydantic import BaseModel, ConfigDict, Field, field_serializer
 from typing import Optional
 from datetime import datetime
 from uuid import UUID
@@ -17,8 +17,7 @@ class DeviceRegisterResponse(BaseModel):
     token_type: str = "bearer"
     device_uuid: str
     
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class DeviceUpdateLocationRequest(BaseModel):
@@ -36,8 +35,7 @@ class DeviceResponse(BaseModel):
     created_at: datetime
     last_seen_at: datetime
     
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
     
     @field_serializer('id')
     def serialize_id(self, id: UUID) -> str:

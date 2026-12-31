@@ -1,10 +1,10 @@
 from sqlalchemy import Column, String, DateTime, ForeignKey, Boolean, Integer
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
-from datetime import datetime
 import uuid
 
 from app.core.database import Base
+from app.core.clock import utcnow
 
 
 class PushToken(Base):
@@ -27,8 +27,8 @@ class PushToken(Base):
     failure_count = Column(Integer, default=0)
     
     # Timestamps (timezone-aware to match Postgres schema)
-    created_at = Column(DateTime(timezone=True), default=datetime.utcnow)
-    updated_at = Column(DateTime(timezone=True), default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
     
     # Relationships
     device = relationship("Device", back_populates="push_tokens")

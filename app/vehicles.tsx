@@ -13,6 +13,8 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect } from "expo-router";
 import { Plus, X, Car, QrCode, Trash2 } from "lucide-react-native";
+import * as FileSystem from "expo-file-system/legacy";
+import * as Sharing from "expo-sharing";
 
 import { Vehicle, VehicleQR } from "@/types/alerts";
 import {
@@ -44,6 +46,29 @@ export default function VehiclesScreen() {
   const [selectedVehicleQR, setSelectedVehicleQR] = useState<VehicleQR | null>(null);
   const [selectedVehicleName, setSelectedVehicleName] = useState<string>("");
   const [loadingQR, setLoadingQR] = useState(false);
+
+  const [sharing, setSharing] = useState(false);
+
+  // Save the sticker PNG and open the share sheet (print, AirDrop, email, save to Photos/Files).
+  const handleShareQR = async () => {
+    if (!selectedVehicleQR || sharing) return;
+    setSharing(true);
+    try {
+      if (!(await Sharing.isAvailableAsync())) {
+        RNAlert.alert("Sharing isn't available", "Take a screenshot of the QR code to print it.");
+        return;
+      }
+      const base64 = selectedVehicleQR.qr_code_data.replace(/^data:image\/png;base64,/, "");
+      const name = (selectedVehicleName || "vehicle").replace(/[^A-Za-z0-9_-]+/g, "-").toLowerCase();
+      const uri = `${FileSystem.cacheDirectory}vizinhoalert-${name}.png`;
+      await FileSystem.writeAsStringAsync(uri, base64, { encoding: FileSystem.EncodingType.Base64 });
+      await Sharing.shareAsync(uri, { mimeType: "image/png", dialogTitle: "VizinhoAlert sticker", UTI: "public.png" });
+    } catch (error: any) {
+      RNAlert.alert("Couldn't share the sticker", error?.message ?? "Please try again.");
+    } finally {
+      setSharing(false);
+    }
+  };
 
   const loadVehicles = async () => {
     try {
@@ -302,13 +327,13 @@ export default function VehiclesScreen() {
                 }`}
                 autoCapitalize="characters"
                 autoCorrect={false}
-                maxLength={10}
+                maxLength={14}
               />
               {plateError ? (
                 <Text className="text-urgent text-xs mt-2">{plateError}</Text>
               ) : (
                 <Text className="text-muted text-xs mt-2">
-                  Supports UK (AB12CDE), PT (AA12BB), FR (AB123CD), DE (B1234), ES (1234BCD), IT, NL formats. Your plate is hashed for privacy.
+                  UK (AB12CDE), Ireland (12D12345), Portugal (AA12BB), Spain, France, Germany, Italy and most EU formats. Only a one-way hash of your plate is stored.
                 </Text>
               )}
             </View>
@@ -393,15 +418,30 @@ export default function VehiclesScreen() {
               </View>
             ) : null}
 
+            {selectedVehicleQR ? (
+              <Pressable
+                onPress={handleShareQR}
+                disabled={sharing}
+                className="bg-info w-full py-3 rounded-lg items-center mt-4"
+              >
+                <Text
+                  className="text-background font-bold"
+                  style={{ fontFamily: "SpaceGrotesk_700Bold" }}
+                >
+                  {sharing ? "Preparing..." : "Share or print sticker"}
+                </Text>
+              </Pressable>
+            ) : null}
+
             <Pressable
               onPress={() => {
                 setQrModalVisible(false);
                 setSelectedVehicleQR(null);
               }}
-              className="bg-info w-full py-3 rounded-lg items-center mt-4"
+              className="bg-border w-full py-3 rounded-lg items-center mt-3"
             >
               <Text
-                className="text-background font-bold"
+                className="text-foreground font-bold"
                 style={{ fontFamily: "SpaceGrotesk_700Bold" }}
               >
                 Done

@@ -1,9 +1,9 @@
-from pydantic import BaseModel, Field, field_serializer, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator, model_validator
 from typing import Optional
 from datetime import datetime
 from uuid import UUID
 
-from app.core.plate_validation import validate_license_plate, normalize_plate, detect_country
+from app.core.plate_validation import validate_license_plate, detect_country
 
 
 class VehicleRegisterRequest(BaseModel):
@@ -54,8 +54,7 @@ class VehicleResponse(BaseModel):
     country_code: Optional[str] = None
     country_name: Optional[str] = None
     
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
     
     @field_serializer('id')
     def serialize_id(self, id: UUID) -> str:

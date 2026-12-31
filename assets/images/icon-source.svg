@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><rect width="1024" height="1024" fill="#1a1d23"/><g id="glyph">
+  <!-- alert waves above the car -->
+  <path d="M372 318 A200 200 0 0 1 652 318" fill="none" stroke="#00d4ff" stroke-width="44" stroke-linecap="round"/>
+  <path d="M432 392 A110 110 0 0 1 592 392" fill="none" stroke="#00d4ff" stroke-width="44" stroke-linecap="round"/>
+  <!-- car front -->
+  <path d="M360 520 L398 452 Q410 432 434 432 L590 432 Q614 432 626 452 L664 520 Z" fill="none" stroke="#f4f1ea" stroke-width="36" stroke-linejoin="round"/>
+  <rect x="300" y="516" width="424" height="168" rx="44" fill="#f4f1ea"/>
+  <rect x="318" y="676" width="72" height="70" rx="20" fill="#f4f1ea"/>
+  <rect x="634" y="676" width="72" height="70" rx="20" fill="#f4f1ea"/>
+  <circle cx="376" cy="598" r="30" fill="#ff9500"/>
+  <circle cx="648" cy="598" r="30" fill="#ff9500"/>
+  <rect x="446" y="582" width="132" height="32" rx="16" fill="#1a1d23"/>
+</g></svg>

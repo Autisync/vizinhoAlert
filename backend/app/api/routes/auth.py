@@ -1,4 +1,3 @@
-from datetime import datetime
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, status, Request
@@ -14,6 +13,7 @@ from app.core.security import (
 )
 from app.core.rate_limiter import limiter
 from app.models.device import Device
+from app.core.clock import utcnow
 from app.schemas.device import (
     DeviceRegisterRequest,
     DeviceRegisterResponse,
@@ -46,7 +46,7 @@ async def register_device(
     
     if device:
         # Update last seen
-        device.last_seen_at = datetime.utcnow()
+        device.last_seen_at = utcnow()
         if data.latitude and data.longitude:
             device.last_latitude = data.latitude
             device.last_longitude = data.longitude

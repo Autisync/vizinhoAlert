@@ -1,32 +1,38 @@
 {
   "expo": {
-    "name": "test-tempo",
+    "name": "VizinhoAlert",
     "slug": "vizinhoalert-rzi1z1",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "myapp",
-    "userInterfaceStyle": "automatic",
+    "scheme": "vizinhoalert",
+    "userInterfaceStyle": "dark",
     "newArchEnabled": true,
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.autisyncsorganization.vizinhoalertrzi1z1",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
-        "NSCameraUsageDescription": "VizinhoAlert needs camera access to scan vehicle QR codes for sending alerts.",
-        "NSLocationWhenInUseUsageDescription": "VizinhoAlert needs your location to send alerts to nearby vehicle owners. Your location is never stored or shared."
+        "NSCameraUsageDescription": "VizinhoAlert needs camera access to scan vehicle QR stickers.",
+        "NSLocationWhenInUseUsageDescription": "VizinhoAlert uses your location only when you send an alert, to show the owner roughly where their vehicle is. It is never used for tracking."
       }
     },
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
-        "backgroundColor": "#ffffff"
+        "backgroundColor": "#1a1d23"
       },
       "package": "com.autisyncsorganization.vizinhoalertrzi1z1",
       "permissions": [
         "CAMERA",
-        "ACCESS_FINE_LOCATION",
-        "ACCESS_COARSE_LOCATION"
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION"
+      ],
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.ACCESS_BACKGROUND_LOCATION",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
       ]
     },
     "web": {
@@ -40,13 +46,33 @@
         "expo-splash-screen",
         {
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 200,
+          "imageWidth": 180,
           "resizeMode": "contain",
-          "backgroundColor": "#ffffff"
+          "backgroundColor": "#1a1d23"
         }
       ],
       "expo-font",
-      "expo-web-browser"
+      [
+        "expo-notifications",
+        {
+          "color": "#00d4ff",
+          "defaultChannel": "alerts"
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "VizinhoAlert needs camera access to scan vehicle QR stickers.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "VizinhoAlert uses your location only when you send an alert, to show the owner roughly where their vehicle is. It is never used for tracking."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

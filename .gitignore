@@ -38,7 +38,8 @@ yarn-error.*
 
 app-example
 
-**/tempobook/dynamic/
-**/tempobook/storyboards/
-**/tempobook/**
-node_modules
+# Python
+__pycache__/
+.pytest_cache/
+.venv/
+

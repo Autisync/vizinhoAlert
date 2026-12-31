@@ -37,7 +37,11 @@ def normalize_plate(raw: str) -> str:
     return normalized
 
 
-# Pre-compiled patterns for all supported countries
+MIN_PLATE_LENGTH = 4
+MAX_PLATE_LENGTH = 11  # longest Irish plate: 3-digit year + 2-letter county + 6-digit serial
+
+
+# Pre-compiled patterns for all supported countries. Order matters: the first match wins.
 PLATE_RULES: List[PlateRule] = [
     # Great Britain (DVLA current format)
     PlateRule("GB", "Great Britain (DVLA)", re.compile(r"^[A-Z]{2}[0-9]{2}[A-Z]{3}$"), "AB12CDE"),
@@ -45,12 +49,13 @@ PLATE_RULES: List[PlateRule] = [
     PlateRule("GB", "Great Britain (Older)", re.compile(r"^[A-Z][0-9]{1,3}[A-Z]{3}$"), "A123BCD"),
     PlateRule("GB", "Great Britain (Older)", re.compile(r"^[A-Z]{3}[0-9]{1,3}[A-Z]$"), "ABC123D"),
 
-    # Ireland (IE)
-    PlateRule("IE", "Ireland", re.compile(r"^[0-9]{2,3}[A-Z]{1,2}[0-9]{1,6}$"), "12D12345"),
-
     # Portugal (PT)
     PlateRule("PT", "Portugal", re.compile(r"^[A-Z]{2}[0-9]{2}[A-Z]{2}$"), "AA12BB"),
     PlateRule("PT", "Portugal", re.compile(r"^[0-9]{2}[A-Z]{2}[0-9]{2}$"), "12AA34"),
+
+    # Ireland (IE). After Portugal: "12AA34" is a valid shape for both, and Portuguese
+    # plates are far more common in this app's market.
+    PlateRule("IE", "Ireland", re.compile(r"^[0-9]{2,3}[A-Z]{1,2}[0-9]{1,6}$"), "12D12345"),
 
     # Spain (ES)
     PlateRule("ES", "Spain", re.compile(r"^[0-9]{4}[A-Z]{3}$"), "1234ABC"),
@@ -90,7 +95,9 @@ PLATE_RULES: List[PlateRule] = [
     PlateRule("DK", "Denmark", re.compile(r"^[A-Z]{2}[0-9]{5}$"), "AB12345"),
 
     # Poland (PL)
-    PlateRule("PL", "Poland", re.compile(r"^[A-Z]{2,3}[A-Z0-9]{4,5}$"), "WA12345"),
+    # Polish plates always carry at least one digit after the area code; without
+    # that rule any 6-8 letter word ("INVALID") passed as a Polish plate.
+    PlateRule("PL", "Poland", re.compile(r"^[A-Z]{2,3}(?=[A-Z0-9]*[0-9])[A-Z0-9]{4,5}$"), "WA12345"),
 ]
 
 
@@ -135,10 +142,10 @@ def validate_license_plate(raw: str) -> Tuple[str, str, str]:
         raise ValueError("License plate cannot be empty")
     
     # Check length bounds
-    if len(plate_norm) < 4:
-        raise ValueError("License plate is too short")
-    if len(plate_norm) > 10:
-        raise ValueError("License plate is too long")
+    if len(plate_norm) < MIN_PLATE_LENGTH:
+        raise ValueError("Invalid license plate format: too short")
+    if len(plate_norm) > MAX_PLATE_LENGTH:
+        raise ValueError("Invalid license plate format: too long")
     
     # Try to detect country
     code, name = detect_country(plate_norm)

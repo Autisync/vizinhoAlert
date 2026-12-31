@@ -18,12 +18,11 @@ const PLATE_RULES: PlateRule[] = [
   { countryCode: "GB", countryName: "Great Britain (Older)", pattern: /^[A-Z][0-9]{1,3}[A-Z]{3}$/, example: "A123BCD" },
   { countryCode: "GB", countryName: "Great Britain (Older)", pattern: /^[A-Z]{3}[0-9]{1,3}[A-Z]$/, example: "ABC123D" },
 
-  // Ireland
-  { countryCode: "IE", countryName: "Ireland", pattern: /^[0-9]{2,3}[A-Z]{1,2}[0-9]{1,6}$/, example: "12D12345" },
-
   // Portugal
   { countryCode: "PT", countryName: "Portugal", pattern: /^[A-Z]{2}[0-9]{2}[A-Z]{2}$/, example: "AA12BB" },
   { countryCode: "PT", countryName: "Portugal", pattern: /^[0-9]{2}[A-Z]{2}[0-9]{2}$/, example: "12AA34" },
+  // Ireland after Portugal: "12AA34" fits both; same order as the API.
+  { countryCode: "IE", countryName: "Ireland", pattern: /^[0-9]{2,3}[A-Z]{1,2}[0-9]{1,6}$/, example: "12D12345" },
 
   // Spain
   { countryCode: "ES", countryName: "Spain", pattern: /^[0-9]{4}[A-Z]{3}$/, example: "1234ABC" },
@@ -63,7 +62,7 @@ const PLATE_RULES: PlateRule[] = [
   { countryCode: "DK", countryName: "Denmark", pattern: /^[A-Z]{2}[0-9]{5}$/, example: "AB12345" },
 
   // Poland
-  { countryCode: "PL", countryName: "Poland", pattern: /^[A-Z]{2,3}[A-Z0-9]{4,5}$/, example: "WA12345" },
+  { countryCode: "PL", countryName: "Poland", pattern: /^[A-Z]{2,3}(?=[A-Z0-9]*[0-9])[A-Z0-9]{4,5}$/, example: "WA12345" },
 ];
 
 /**
@@ -125,8 +124,8 @@ export function validateLicensePlate(plate: string): {
     return { isValid: false, matchedCountry: null, countryName: null, normalized };
   }
 
-  // Check length (most plates are 4-10 characters)
-  if (normalized.length < 4 || normalized.length > 10) {
+  // Check length (4-11 characters, the longest being Irish plates)
+  if (normalized.length < 4 || normalized.length > 11) {
     return { isValid: false, matchedCountry: null, countryName: null, normalized };
   }
 
@@ -166,7 +165,7 @@ export function getLicensePlateError(plate: string): string | null {
     return "License plate is too short";
   }
 
-  if (normalized.length > 10) {
+  if (normalized.length > 11) {
     return "License plate is too long";
   }
 

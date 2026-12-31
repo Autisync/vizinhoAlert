@@ -1,7 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Platform } from "react-native";
 import * as Crypto from "expo-crypto";
-import { Alert, Vehicle, VehicleQR } from "@/types/alerts";
+import { Alert, AlertReportReason, Vehicle, VehicleQR } from "@/types/alerts";
 import { AlertType, normalizeAlertType } from "@/lib/constants/alertTypes";
 
 // Centralized API base URL configuration
@@ -33,6 +33,19 @@ const DEVICE_ID_KEY = "vizinhoalert_device_id";
 const JWT_TOKEN_KEY = "@vizinhoalert:jwt_token";
 const DEVICE_UUID_KEY = "@vizinhoalert:device_uuid";
 const PUSH_TOKEN_REGISTERED_KEY = "@vizinhoalert:push_token_registered";
+
+/** Pull FastAPI's {"detail": ...} out of an error response. */
+async function readError(response: Response, fallback: string): Promise<string> {
+  const body = await response.json().catch(() => ({} as any));
+  const detail = body?.detail;
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail) && detail[0]?.msg) {
+    // Pydantic validation error: "Value error, Invalid license plate format: ..."
+    return String(detail[0].msg).replace(/^Value error, /, "");
+  }
+  if (response.status === 429) return "Too many requests. Please wait a moment and try again.";
+  return `${fallback} (${response.status})`;
+}
 
 // Check if we're in a mixed-content situation
 function checkMixedContent(): void {
@@ -112,20 +125,35 @@ export async function registerDevice(
   }
 }
 
-// Ensure authenticated - register if needed
+// Signs in once per app launch: refreshes the token before it can expire and tells
+// the server this phone is still in use (data retention counts from the last check-in).
+let sessionRefreshed = false;
+let inFlightRegistration: Promise<string> | null = null;
+
 export async function ensureAuthenticated(
   latitude?: number,
   longitude?: number
 ): Promise<string> {
-  let token = await getJwtToken();
+  const token = await getJwtToken();
+  if (token && sessionRefreshed) return token;
 
-  if (!token) {
-    const deviceId = await getOrCreateDeviceId();
-    const result = await registerDevice(deviceId, latitude, longitude);
-    token = result.access_token;
+  if (!inFlightRegistration) {
+    inFlightRegistration = (async () => {
+      try {
+        const deviceId = await getOrCreateDeviceId();
+        const result = await registerDevice(deviceId, latitude, longitude);
+        sessionRefreshed = true;
+        return result.access_token;
+      } catch (error) {
+        // Offline at launch: keep using the token we have, try again next time.
+        if (token) return token;
+        throw error;
+      } finally {
+        inFlightRegistration = null;
+      }
+    })();
   }
-
-  return token;
+  return inFlightRegistration;
 }
 
 // Helper to make authenticated requests
@@ -147,9 +175,10 @@ async function authFetch(
       },
     });
 
-    // If unauthorized, try to re-register
+    // Token expired or the device record is gone: sign in again and retry once.
     if (response.status === 401) {
       await AsyncStorage.removeItem(JWT_TOKEN_KEY);
+      sessionRefreshed = false;
       const newToken = await ensureAuthenticated();
 
       return fetch(`${API_BASE_URL}${endpoint}`, {
@@ -180,7 +209,7 @@ export async function fetchMyAlerts(): Promise<Alert[]> {
   const response = await authFetch("/alerts");
 
   if (!response.ok) {
-    throw new Error(`Failed to fetch alerts: ${response.status}`);
+    throw new Error(await readError(response, "Couldn't load alerts"));
   }
 
   const data = await response.json();
@@ -218,14 +247,10 @@ export async function createAlert(
   });
 
   if (!response.ok) {
-    const error = await response.json().catch(() => ({}));
-    const detail = error.detail || `Failed to create alert: ${response.status}`;
-    
-    // Enhanced error message with server detail
+    const detail = await readError(response, "Couldn't send the alert");
     if (IS_DEV) {
-      console.error("[VizinhoAlert] Alert creation failed:", { status: response.status, detail, payload });
+      console.error("[VizinhoAlert] Alert creation failed:", { status: response.status, detail });
     }
-    
     throw new Error(detail);
   }
 
@@ -237,7 +262,7 @@ export async function fetchMyVehicles(): Promise<Vehicle[]> {
   const response = await authFetch("/vehicles");
 
   if (!response.ok) {
-    throw new Error(`Failed to fetch vehicles: ${response.status}`);
+    throw new Error(await readError(response, "Couldn't load your vehicles"));
   }
 
   return response.json();
@@ -256,8 +281,7 @@ export async function registerVehicle(
   });
 
   if (!response.ok) {
-    const error = await response.json().catch(() => ({}));
-    throw new Error(error.detail || `Failed to register vehicle: ${response.status}`);
+    throw new Error(await readError(response, "Couldn't register the vehicle"));
   }
 
   return response.json();
@@ -267,7 +291,7 @@ export async function fetchVehicleQR(vehicleId: string): Promise<VehicleQR> {
   const response = await authFetch(`/vehicles/${vehicleId}/qr`);
 
   if (!response.ok) {
-    throw new Error(`Failed to fetch QR code: ${response.status}`);
+    throw new Error(await readError(response, "Couldn't load the QR code"));
   }
 
   return response.json();
@@ -279,8 +303,48 @@ export async function deleteVehicle(vehicleId: string): Promise<void> {
   });
 
   if (!response.ok) {
-    throw new Error(`Failed to delete vehicle: ${response.status}`);
+    throw new Error(await readError(response, "Couldn't delete the vehicle"));
   }
+}
+
+// Alert actions (owner side)
+async function alertAction(alertId: string, action: string, body?: object): Promise<Alert> {
+  const response = await authFetch(`/alerts/${alertId}/${action}`, {
+    method: "POST",
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!response.ok) {
+    throw new Error(await readError(response, "Couldn't update the alert"));
+  }
+  return response.json();
+}
+
+/** "On my way": tells the app the owner has seen it. */
+export const acknowledgeAlert = (alertId: string) => alertAction(alertId, "acknowledge");
+
+/** "Sorted": the problem has been dealt with. */
+export const resolveAlert = (alertId: string) => alertAction(alertId, "resolve");
+
+/** Report a false or abusive alert; repeat offenders are blocked from sending. */
+export const reportAlert = (alertId: string, reason: AlertReportReason = "false_alert") =>
+  alertAction(alertId, "report", { reason });
+
+/**
+ * GDPR erasure: deletes this phone's device record, vehicles, alerts and push tokens
+ * on the server, then forgets the local identity so the next launch starts fresh.
+ */
+export async function deleteMyData(): Promise<void> {
+  const response = await authFetch("/auth/me", { method: "DELETE" });
+  if (!response.ok && response.status !== 404) {
+    throw new Error(await readError(response, "Couldn't delete your data"));
+  }
+  sessionRefreshed = false;
+  await AsyncStorage.multiRemove([
+    DEVICE_ID_KEY,
+    JWT_TOKEN_KEY,
+    DEVICE_UUID_KEY,
+    PUSH_TOKEN_REGISTERED_KEY,
+  ]);
 }
 
 // Update device location
@@ -299,7 +363,7 @@ export async function updateDeviceLocation(
   });
 
   if (!response.ok) {
-    throw new Error(`Failed to update location: ${response.status}`);
+    throw new Error(await readError(response, "Couldn't update location"));
   }
 }
 
@@ -317,15 +381,18 @@ export async function registerPushToken(
   });
 
   if (!response.ok) {
-    throw new Error(`Failed to register push token: ${response.status}`);
+    throw new Error(await readError(response, "Couldn't register for notifications"));
   }
 }
 
-export async function isPushTokenRegistered(): Promise<boolean> {
-  const registered = await AsyncStorage.getItem(PUSH_TOKEN_REGISTERED_KEY);
-  return registered === "true";
+/** The push token last sent to the server (re-sent only when it changes). */
+export async function getRegisteredPushToken(): Promise<string | null> {
+  const value = await AsyncStorage.getItem(PUSH_TOKEN_REGISTERED_KEY);
+  // Older builds stored "true"/"false" here; treat those as "unknown, send again".
+  return value && value.startsWith("Expo") ? value : null;
 }
 
-export async function setPushTokenRegistered(registered: boolean): Promise<void> {
-  await AsyncStorage.setItem(PUSH_TOKEN_REGISTERED_KEY, registered ? "true" : "false");
+export async function setRegisteredPushToken(token: string | null): Promise<void> {
+  if (token) await AsyncStorage.setItem(PUSH_TOKEN_REGISTERED_KEY, token);
+  else await AsyncStorage.removeItem(PUSH_TOKEN_REGISTERED_KEY);
 }

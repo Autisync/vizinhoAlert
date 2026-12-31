@@ -8,6 +8,8 @@ import { X, Camera } from "lucide-react-native";
 
 import { AlertType } from "@/lib/constants/alertTypes";
 import { createAlert } from "@/lib/api";
+import { extractQrToken } from "@/lib/qrToken";
+import * as Haptics from "expo-haptics";
 import { AlertTypeSelectorModal } from "@/components/AlertTypeSelectorModal";
 import { BroadcastSuccessModal } from "@/components/BroadcastSuccessModal";
 
@@ -27,19 +29,6 @@ export default function ScanScreen() {
     }
   }, [permission]);
 
-  const extractQrToken = (data: string): string | null => {
-    // QR URL format: https://vizinhoalert.eu/vehicle/{qr_token}
-    const match = data.match(/\/vehicle\/([a-zA-Z0-9_-]+)$/);
-    if (match) {
-      return match[1];
-    }
-    // Also accept raw token
-    if (data.length >= 20 && !data.includes("/")) {
-      return data;
-    }
-    return null;
-  };
-
   const handleBarCodeScanned = ({ data }: { data: string }) => {
     if (scanned) return;
 
@@ -49,7 +38,10 @@ export default function ScanScreen() {
       setScannedToken(token);
       setAlertSelectorVisible(true);
     } else {
-      RNAlert.alert("Invalid QR Code", "This doesn't appear to be a VizinhoAlert vehicle QR code.");
+      setScanned(true);
+      RNAlert.alert("Not a VizinhoAlert sticker", "This QR code isn't from a VizinhoAlert vehicle sticker.", [
+        { text: "OK", onPress: () => setScanned(false) },
+      ]);
     }
   };
 
@@ -84,6 +76,7 @@ export default function ScanScreen() {
         loc.coords.longitude
       );
 
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       setLastBroadcastType(type);
       setSuccessModalVisible(true);
     } catch (error: any) {

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 import uuid
@@ -6,7 +6,7 @@ import uuid
 from app.core.database import get_db
 from app.core.security import verify_token
 from app.models.push_token import PushToken
-from app.schemas.push import PushTokenRegisterRequest, PushTokenResponse
+from app.schemas.push import PushTokenDeleteRequest, PushTokenRegisterRequest, PushTokenResponse
 
 
 router = APIRouter()
@@ -30,6 +30,7 @@ async def register_push_token(
         existing.device_id = device_id
         existing.platform = data.platform
         existing.is_active = True
+        existing.failure_count = 0
         await db.commit()
         await db.refresh(existing)
         return existing
@@ -61,14 +62,14 @@ async def register_push_token(
 
 @router.delete("/token", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_push_token(
-    token: str,
+    data: PushTokenDeleteRequest,
     device_id: uuid.UUID = Depends(verify_token),
     db: AsyncSession = Depends(get_db),
 ):
     """Remove push notification token"""
     result = await db.execute(
         select(PushToken).where(
-            PushToken.token == token,
+            PushToken.token == data.token,
             PushToken.device_id == device_id
         )
     )

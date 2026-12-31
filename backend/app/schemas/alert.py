@@ -1,44 +1,56 @@
-from pydantic import BaseModel, Field, field_serializer, field_validator
-from typing import List, Optional
+import enum
 from datetime import datetime
+from typing import List, Optional
 from uuid import UUID
 
-from app.models.alert import AlertType
+from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator
+
+from app.models.alert import AlertStatus, AlertType
 
 
 class AlertCreateRequest(BaseModel):
     """Request to create an alert for a vehicle"""
-    vehicle_qr_token: str = Field(..., description="QR code token from scanned vehicle")
+    vehicle_qr_token: str = Field(..., min_length=16, max_length=64, description="QR code token from scanned vehicle")
     alert_type: AlertType
     latitude: float = Field(..., ge=-90, le=90)
     longitude: float = Field(..., ge=-180, le=180)
-    
+
     @field_validator("alert_type", mode="before")
     @classmethod
     def normalize_alert_type(cls, v):
-        """
-        Normalize alert type to lowercase to match Postgres enum.
-        Handles uppercase values like 'LIGHTS_ON' -> 'lights_on'
-        """
+        """'LIGHTS_ON' and 'lights_on' are both accepted."""
         if isinstance(v, str):
             return v.strip().lower()
         return v
 
 
+class AlertReportReason(str, enum.Enum):
+    FALSE_ALERT = "false_alert"
+    HARASSMENT = "harassment"
+    SPAM = "spam"
+
+
+class AlertReportRequest(BaseModel):
+    reason: AlertReportReason = AlertReportReason.FALSE_ALERT
+
+
 class AlertResponse(BaseModel):
     """Alert information response"""
+    model_config = ConfigDict(from_attributes=True)
+
     id: UUID
     alert_type: AlertType
+    status: AlertStatus = AlertStatus.ACTIVE
     latitude: float
     longitude: float
     created_at: datetime
     expires_at: datetime
     notification_sent_at: Optional[datetime] = None
-    
-    class Config:
-        from_attributes = True
-    
-    @field_serializer('id')
+    acknowledged_at: Optional[datetime] = None
+    resolved_at: Optional[datetime] = None
+    is_flagged: bool = False
+
+    @field_serializer("id")
     def serialize_id(self, id: UUID) -> str:
         return str(id)
 

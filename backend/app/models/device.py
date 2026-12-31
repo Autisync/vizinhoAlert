@@ -1,10 +1,10 @@
 from sqlalchemy import Column, String, DateTime, Float, Boolean, Integer
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
-from datetime import datetime
 import uuid
 
 from app.core.database import Base
+from app.core.clock import utcnow
 
 
 class Device(Base):
@@ -34,8 +34,8 @@ class Device(Base):
     trust_score = Column(Integer, default=100)
     
     # Timestamps (timezone-aware to match Postgres schema)
-    created_at = Column(DateTime(timezone=True), default=datetime.utcnow)
-    last_seen_at = Column(DateTime(timezone=True), default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+    last_seen_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
     
     # GDPR retention marker
     delete_after = Column(DateTime(timezone=True), nullable=True)

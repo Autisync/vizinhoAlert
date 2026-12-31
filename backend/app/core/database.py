@@ -1,4 +1,7 @@
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
+from pathlib import Path
+
+from sqlalchemy import text
 from sqlalchemy.orm import DeclarativeBase
 from app.core.config import settings
 
@@ -36,6 +39,17 @@ async def get_db() -> AsyncSession:
             await session.close()
 
 
+SCHEMA_FILE = Path(__file__).resolve().parents[2] / "migrations" / "001_initial_schema.sql"
+
+
 async def init_db():
+    """
+    Create the schema on an empty database. The SQL file (not the ORM models) is the
+    source of truth: it holds the enums, triggers and retention functions.
+    On a database that already has the tables this does nothing.
+    """
     async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+        has_schema = await conn.scalar(text("SELECT to_regclass('public.alerts')"))
+        if has_schema is None:
+            raw = await conn.get_raw_connection()
+            await raw.driver_connection.execute(SCHEMA_FILE.read_text(encoding="utf-8"))

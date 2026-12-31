@@ -13,15 +13,23 @@ export {
 import { ALERT_TYPE_CONFIGS as _CONFIGS } from "@/lib/constants/alertTypes";
 export const ALERT_TYPES_CONFIG = _CONFIGS;
 
+export type AlertStatus = "active" | "acknowledged" | "resolved" | "expired" | "flagged";
+
+export type AlertReportReason = "false_alert" | "harassment" | "spam";
+
 // Alert from backend API
 export interface Alert {
   id: string;
   alert_type: string;
+  status: AlertStatus;
   latitude: number;
   longitude: number;
   created_at: string;
   expires_at: string;
-  notification_sent: string | null;
+  notification_sent_at: string | null;
+  acknowledged_at: string | null;
+  resolved_at: string | null;
+  is_flagged: boolean;
 }
 
 // Vehicle from backend API
@@ -44,6 +52,3 @@ export interface VehicleQR {
 }
 
 export const ALERT_EXPIRY_DAYS = 30;
-export const DEFAULT_RADIUS_KM = 2;
-export const MIN_RADIUS_KM = 0.5;
-export const MAX_RADIUS_KM = 5;

@@ -1,6 +1,12 @@
 # VizinhoAlert — Privacy-First Neighborhood Alert System 🚨
 
-VizinhoAlert is a privacy-first neighborhood alert system for European communities. Residents anonymously broadcast safety alerts to nearby neighbors without sharing personal information.
+VizinhoAlert lets neighbours warn a car owner about their vehicle (lights left on, window open, alarm going off, towing risk...) by scanning the QR sticker on the car. The owner gets a push notification; nobody shares a name, phone number or plate.
+
+How it works:
+
+1. The owner registers a plate in the app (only a one-way hash is stored) and prints the QR sticker from **My Vehicles → QR → Share or print sticker**.
+2. A neighbour scans the sticker with **Scan QR** and picks one of the predefined alerts (no free text, so it can't be used to harass).
+3. The owner is notified, and can mark the alert **On my way**, **Sorted**, or **Report** it if it was false or abusive. Senders who keep getting reported are blocked for a week.
 
 Built with **Expo (SDK 54)**, **React Native**, and **FastAPI**.
 
@@ -68,7 +74,8 @@ npx expo start --dev-client
 
 - **No personal data collection**: Device IDs are generated locally using `expo-crypto`
 - **License plates are hashed**: Raw plates never stored (SHA-256 with pepper)
-- **Location used only for alerts**: Never stored permanently
+- **Location used only for alerts**: the sender's approximate position is kept with the alert and deleted with it after 30 days
+- **Delete my data**: Settings → Delete all my data removes the phone's ID, vehicles and alerts from the server
 - **HTTPS required**: All API calls use secure connections
 
 ---
