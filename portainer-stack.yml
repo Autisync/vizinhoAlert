@@ -15,6 +15,7 @@ services:
   api:
     build: ./backend
     image: vizinhoalert-api:latest
+    pull_policy: build   # rebuild from the new commit on every GitOps redeploy
     container_name: backend-api-1   # Traefik routes vizinhoalert.eu and api.vizinhoalert.eu to this name
     restart: unless-stopped
     environment:
