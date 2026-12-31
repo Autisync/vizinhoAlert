@@ -10,6 +10,10 @@ describe("extractQrToken", () => {
     expect(extractQrToken(`https://vizinhoalert.eu/vehicle/${TOKEN}?ref=sticker`)).toBe(TOKEN);
   });
 
+  it("still reads the first stickers (printed with the server address)", () => {
+    expect(extractQrToken(`http://46.224.205.82:8000/vehicle/${TOKEN}`)).toBe(TOKEN);
+  });
+
   it("accepts a bare token", () => {
     expect(extractQrToken(TOKEN)).toBe(TOKEN);
   });

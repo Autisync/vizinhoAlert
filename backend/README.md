@@ -256,6 +256,15 @@ then every later `NNN_*.sql` file is applied once, in order, and recorded in
 
 ## Deploying
 
+Production runs as a Portainer stack built straight from GitHub: `portainer-stack.yml`
+at the repository root (Stacks > Add stack > Repository, compose path
+`portainer-stack.yml`, GitOps polling on). Every push to `main` is rebuilt and
+redeployed automatically. Set `ENV_FILE` (path of the server's API `.env`) in the
+stack's environment variables. The database is the external volume
+`backend_postgres_data`; never remove it.
+
+Running it by hand instead:
+
 ```bash
 cd backend
 cp .env.example .env      # first time only; fill in JWT_SECRET_KEY (and the peppers on a NEW install)

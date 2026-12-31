@@ -1,0 +1,67 @@
+# Production stack for Portainer (Stacks > Add stack > Repository).
+#   Repository URL:  https://github.com/Autisync/vizinhoAlert
+#   Reference:       refs/heads/main
+#   Compose path:    portainer-stack.yml
+#   GitOps updates:  on (polling), so every push to main redeploys.
+#
+# Set these in the stack's environment variables (Portainer), not here:
+#   ENV_FILE          path on the server to the API's .env (JWT secret, hash peppers)
+#   POSTGRES_PASSWORD database password (the volume keeps the one it was created with)
+#
+# The database lives in the external volume backend_postgres_data, so redeploying or
+# recreating this stack never touches the data. Never remove that volume.
+
+services:
+  api:
+    build: ./backend
+    image: vizinhoalert-api:latest
+    container_name: backend-api-1   # Traefik routes vizinhoalert.eu and api.vizinhoalert.eu to this name
+    restart: unless-stopped
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://vizinho:${POSTGRES_PASSWORD:-vizinho_secret}@db:5432/vizinhoalert
+      - APP_ENV=production
+      - DEBUG=false
+      - QR_CODE_BASE_URL=https://vizinhoalert.eu/vehicle
+      - ALLOWED_ORIGINS=https://vizinhoalert.eu,https://www.vizinhoalert.eu
+    volumes:
+      - type: bind
+        source: ${ENV_FILE:?Set ENV_FILE to the API .env path on the server}
+        target: /app/.env
+        read_only: true
+        bind:
+          create_host_path: false
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [default, proxy]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  db:
+    image: postgres:15-alpine
+    restart: unless-stopped
+    environment:
+      - POSTGRES_USER=vizinho
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-vizinho_secret}
+      - POSTGRES_DB=vizinhoalert
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vizinho -d vizinhoalert"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+networks:
+  proxy:
+    external: true
+
+volumes:
+  postgres_data:
+    external: true
+    name: backend_postgres_data
