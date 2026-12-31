@@ -15,6 +15,7 @@ class VehicleRegisterRequest(BaseModel):
         description="Vehicle license plate (GB, IE, or EU format)"
     )
     nickname: Optional[str] = Field(None, max_length=50)
+    driver_note: Optional[str] = Field(None, max_length=80)
     
     # Auto-detected country info (populated after validation)
     detected_country_code: Optional[str] = None
@@ -47,6 +48,7 @@ class VehicleResponse(BaseModel):
     id: UUID
     qr_code_token: str
     nickname: Optional[str]
+    driver_note: Optional[str] = None
     is_active: bool
     created_at: datetime
     
@@ -59,6 +61,17 @@ class VehicleResponse(BaseModel):
     @field_serializer('id')
     def serialize_id(self, id: UUID) -> str:
         return str(id)
+
+
+class VehicleUpdateRequest(BaseModel):
+    """Change the nickname or the note shown to people who scan. Empty string clears it."""
+    nickname: Optional[str] = Field(None, max_length=50)
+    driver_note: Optional[str] = Field(None, max_length=80)
+
+    @field_validator("nickname", "driver_note")
+    @classmethod
+    def strip(cls, v: Optional[str]) -> Optional[str]:
+        return v.strip() if isinstance(v, str) else v
 
 
 class VehicleQRResponse(BaseModel):

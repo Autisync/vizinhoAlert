@@ -16,6 +16,7 @@ from app.schemas.vehicle import (
     VehicleRegisterRequest,
     VehicleResponse,
     VehicleQRResponse,
+    VehicleUpdateRequest,
 )
 from app.services.qr_service import generate_qr_code
 
@@ -75,6 +76,7 @@ async def register_vehicle(
         vehicle_id_hash=vehicle_hash,
         qr_code_token=secrets.token_urlsafe(32),
         nickname=data.nickname,
+        driver_note=(data.driver_note or "").strip() or None,
     )
     
     db.add(vehicle)
@@ -86,6 +88,7 @@ async def register_vehicle(
         id=vehicle.id,
         qr_code_token=vehicle.qr_code_token,
         nickname=vehicle.nickname,
+        driver_note=vehicle.driver_note,
         is_active=vehicle.is_active,
         created_at=vehicle.created_at,
         country_code=country_code,
@@ -130,6 +133,29 @@ async def get_vehicle(
             detail="Vehicle not found"
         )
     
+    return vehicle
+
+
+@router.patch("/{vehicle_id}", response_model=VehicleResponse)
+async def update_vehicle(
+    vehicle_id: uuid.UUID,
+    data: VehicleUpdateRequest,
+    device_id: uuid.UUID = Depends(verify_token),
+    db: AsyncSession = Depends(get_db),
+):
+    """Rename a vehicle or set the note people see when they scan its sticker."""
+    vehicle = (
+        await db.execute(select(Vehicle).where(Vehicle.id == vehicle_id, Vehicle.device_id == device_id))
+    ).scalar_one_or_none()
+    if not vehicle:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Vehicle not found")
+    fields = data.model_dump(exclude_unset=True)
+    if "nickname" in fields:
+        vehicle.nickname = fields["nickname"] or None
+    if "driver_note" in fields:
+        vehicle.driver_note = fields["driver_note"] or None
+    await db.commit()
+    await db.refresh(vehicle)
     return vehicle
 
 

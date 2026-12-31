@@ -26,6 +26,8 @@ class Vehicle(Base):
     
     # Optional nickname (user-defined, stored locally preferred)
     nickname = Column(String(50), nullable=True)
+    # Shown to anyone who scans the sticker, e.g. "Back in 10 min".
+    driver_note = Column(String(80), nullable=True)
     
     # Status
     is_active = Column(Boolean, default=True)

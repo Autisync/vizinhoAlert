@@ -32,6 +32,11 @@ class Device(Base):
     ban_reason = Column(String(50), nullable=True)
     ban_expires_at = Column(DateTime(timezone=True), nullable=True)
     trust_score = Column(Integer, default=100)
+
+    # Language for push messages ("pt" / "en"); web senders are flagged so they
+    # can be treated with tighter limits.
+    locale = Column(String(8), nullable=True)
+    is_web = Column(Boolean, default=False)
     
     # Timestamps (timezone-aware to match Postgres schema)
     created_at = Column(DateTime(timezone=True), default=utcnow)

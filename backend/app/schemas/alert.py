@@ -12,8 +12,9 @@ class AlertCreateRequest(BaseModel):
     """Request to create an alert for a vehicle"""
     vehicle_qr_token: str = Field(..., min_length=16, max_length=64, description="QR code token from scanned vehicle")
     alert_type: AlertType
-    latitude: float = Field(..., ge=-90, le=90)
-    longitude: float = Field(..., ge=-180, le=180)
+    # Optional: a sender who refuses location can still alert.
+    latitude: Optional[float] = Field(None, ge=-90, le=90)
+    longitude: Optional[float] = Field(None, ge=-180, le=180)
 
     @field_validator("alert_type", mode="before")
     @classmethod
@@ -41,8 +42,8 @@ class AlertResponse(BaseModel):
     id: UUID
     alert_type: AlertType
     status: AlertStatus = AlertStatus.ACTIVE
-    latitude: float
-    longitude: float
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
     created_at: datetime
     expires_at: datetime
     notification_sent_at: Optional[datetime] = None
@@ -60,3 +61,22 @@ class AlertListResponse(BaseModel):
     alerts: List[AlertResponse]
     total: int
     has_more: bool
+
+
+class SentAlert(BaseModel):
+    """An alert this device sent: what it was and how the owner answered."""
+    id: UUID
+    alert_type: AlertType
+    status: AlertStatus
+    created_at: datetime
+    acknowledged_at: Optional[datetime] = None
+    resolved_at: Optional[datetime] = None
+    vehicle_nickname: Optional[str] = None
+
+    @field_serializer("id")
+    def serialize_id(self, id: UUID) -> str:
+        return str(id)
+
+
+class SentAlertListResponse(BaseModel):
+    alerts: List[SentAlert]

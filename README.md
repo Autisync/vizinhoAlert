@@ -7,6 +7,9 @@ How it works:
 1. The owner registers a plate in the app (only a one-way hash is stored) and prints the QR sticker from **My Vehicles → QR → Share or print sticker**.
 2. A neighbour scans the sticker with **Scan QR** and picks one of the predefined alerts (no free text, so it can't be used to harass).
 3. The owner is notified, and can mark the alert **On my way**, **Sorted**, or **Report** it if it was false or abusive. Senders who keep getting reported are blocked for a week.
+4. The sender sees the answer: in the app's **Sent** tab (plus a notification), or live on the web page.
+
+Anyone can scan the sticker with the normal phone camera: it opens a web page (`/vehicle/<token>`) that sends the same alert, no app needed. The app and the web page speak Portuguese (Portugal) and English, following the phone's language (Settings can override it), and push messages go out in the owner's language. Owners can add a short note shown to people who scan ("Back in 10 min").
 
 Built with **Expo (SDK 54)**, **React Native**, and **FastAPI**.
 

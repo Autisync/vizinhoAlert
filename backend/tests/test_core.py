@@ -46,3 +46,27 @@ def test_token_round_trip():
     token = create_access_token(device)
     payload = jwt.decode(token, settings.JWT_SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])
     assert payload["sub"] == str(device) and payload["type"] == "device"
+
+
+def test_sticker_png():
+    import base64
+
+    from PIL import Image
+    import io
+
+    from app.services.qr_service import generate_qr_code
+
+    url, data = generate_qr_code("x" * 43)
+    assert url.endswith("/vehicle/" + "x" * 43)
+    png = Image.open(io.BytesIO(base64.b64decode(data.split(",", 1)[1])))
+    assert png.size == (800, 1060)
+
+
+def test_locale_helpers():
+    from app.core.i18n import alert_message, locale_from_accept_language, normalize_locale
+
+    assert normalize_locale("pt-BR") == "pt" and normalize_locale("en_GB") == "en"
+    assert normalize_locale("fr") == "pt"
+    assert locale_from_accept_language("en-GB,en;q=0.9,pt;q=0.8") == "en"
+    assert locale_from_accept_language("de-DE,de;q=0.9") == "en"
+    assert alert_message("pt", "lights_on").startswith("As luzes")

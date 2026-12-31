@@ -1,5 +1,5 @@
 // Hosts our stickers point at (QR_CODE_BASE_URL on the API). Anything else is not ours.
-const QR_HOSTS = (process.env.EXPO_PUBLIC_QR_HOSTS ?? "vizinhoalert.eu,www.vizinhoalert.eu")
+const QR_HOSTS = (process.env.EXPO_PUBLIC_QR_HOSTS ?? "vizinhoalert.eu,www.vizinhoalert.eu,api.vizinhoalert.eu")
   .split(",")
   .map((h: string) => h.trim().toLowerCase())
   .filter(Boolean);

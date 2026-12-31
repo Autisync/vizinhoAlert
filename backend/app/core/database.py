@@ -39,17 +39,41 @@ async def get_db() -> AsyncSession:
             await session.close()
 
 
-SCHEMA_FILE = Path(__file__).resolve().parents[2] / "migrations" / "001_initial_schema.sql"
+MIGRATIONS_DIR = Path(__file__).resolve().parents[2] / "migrations"
+SCHEMA_FILE = MIGRATIONS_DIR / "001_initial_schema.sql"
 
 
 async def init_db():
     """
-    Create the schema on an empty database. The SQL file (not the ORM models) is the
-    source of truth: it holds the enums, triggers and retention functions.
-    On a database that already has the tables this does nothing.
+    Bring the database schema up to date.
+
+    - Empty database: run 001_initial_schema.sql (the SQL file, not the ORM models, is
+      the source of truth: it holds the enums, triggers and retention functions).
+    - Then apply every later NNN_*.sql file once, in order, recording each in
+      schema_migrations. A database created before this runner existed counts 001 as done.
+
+    A Postgres advisory lock keeps two API containers from migrating at the same time.
     """
     async with engine.begin() as conn:
-        has_schema = await conn.scalar(text("SELECT to_regclass('public.alerts')"))
-        if has_schema is None:
-            raw = await conn.get_raw_connection()
-            await raw.driver_connection.execute(SCHEMA_FILE.read_text(encoding="utf-8"))
+        await conn.execute(text("SELECT pg_advisory_xact_lock(727274)"))
+        raw = (await conn.get_raw_connection()).driver_connection
+
+        if await conn.scalar(text("SELECT to_regclass('public.alerts')")) is None:
+            await raw.execute(SCHEMA_FILE.read_text(encoding="utf-8"))
+
+        await conn.execute(text(
+            "CREATE TABLE IF NOT EXISTS schema_migrations ("
+            " version VARCHAR(64) PRIMARY KEY,"
+            " applied_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP)"
+        ))
+        await conn.execute(text(
+            "INSERT INTO schema_migrations (version) VALUES ('001_initial_schema') ON CONFLICT DO NOTHING"
+        ))
+        done = set((await conn.execute(text("SELECT version FROM schema_migrations"))).scalars().all())
+
+        for path in sorted(MIGRATIONS_DIR.glob("[0-9][0-9][0-9]_*.sql")):
+            version = path.stem
+            if version in done:
+                continue
+            await raw.execute(path.read_text(encoding="utf-8"))
+            await conn.execute(text("INSERT INTO schema_migrations (version) VALUES (:v)"), {"v": version})

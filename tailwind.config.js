@@ -10,8 +10,11 @@ module.exports = {
         warning: "#ff9500",
         info: "#00d4ff",
         urgent: "#ff3b30",
-        muted: "#6b7280",
+        // #9aa0ab keeps body text above 6:1 contrast on the dark background
+        muted: "#9aa0ab",
         border: "#2d3139",
+        card: "#22262e",
+        ok: "#34c759",
       },
       fontFamily: {
         "space-grotesk": ["SpaceGrotesk"],

@@ -1,452 +1,406 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useCallback, useState } from "react";
 import {
   View,
   Text,
-  ScrollView,
+  FlatList,
   RefreshControl,
   Pressable,
   TextInput,
   Modal,
   Image,
+  KeyboardAvoidingView,
+  Platform,
   Alert as RNAlert,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect } from "expo-router";
-import { Plus, X, Car, QrCode, Trash2 } from "lucide-react-native";
+import { Car, Pencil, Plus, QrCode, Trash2, X } from "lucide-react-native";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
 
 import { Vehicle, VehicleQR } from "@/types/alerts";
-import {
-  fetchMyVehicles,
-  registerVehicle,
-  fetchVehicleQR,
-  deleteVehicle,
-} from "@/lib/api";
-import {
-  normalizeLicensePlate,
-  getLicensePlateError,
-  isValidLicensePlate,
-} from "@/lib/licensePlate";
+import { deleteVehicle, fetchMyVehicles, fetchVehicleQR, registerVehicle, updateVehicle } from "@/lib/api";
+import { isValidLicensePlate, normalizeLicensePlate } from "@/lib/licensePlate";
+import { formatDate } from "@/lib/format";
+import { Banner, Button, COLORS, EmptyState, FONT, SkeletonList } from "@/components/ui";
+import { t as translate, useT } from "@/lib/i18n";
+
+const MAX_PLATE = 11;
+
+function plateError(plate: string): string | null {
+  const normalized = normalizeLicensePlate(plate);
+  if (!normalized) return translate("vehicles.plateEmpty");
+  if (normalized.length < 4) return translate("vehicles.plateShort");
+  if (normalized.length > MAX_PLATE) return translate("vehicles.plateLong");
+  return isValidLicensePlate(normalized) ? null : translate("vehicles.plateInvalid");
+}
+
+function Field({
+  label,
+  help,
+  error,
+  ...input
+}: React.ComponentProps<typeof TextInput> & { label: string; help?: string; error?: string | null }) {
+  return (
+    <View className="mb-4">
+      <Text className="text-foreground text-sm font-medium mb-2">{label}</Text>
+      <TextInput
+        placeholderTextColor={COLORS.muted}
+        className={`bg-card rounded-lg px-4 py-3 text-foreground text-base ${error ? "border border-urgent" : ""}`}
+        accessibilityLabel={label}
+        {...input}
+      />
+      {error ? (
+        <Text className="text-urgent text-xs mt-2">{error}</Text>
+      ) : help ? (
+        <Text className="text-muted text-xs mt-2">{help}</Text>
+      ) : null}
+    </View>
+  );
+}
+
+function Sheet({ visible, title, onClose, children }: { visible: boolean; title: string; onClose: () => void; children: React.ReactNode }) {
+  return (
+    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
+      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} className="flex-1 bg-black/60 justify-end">
+        <View className="bg-background rounded-t-3xl pt-6 pb-10 px-6">
+          <View className="flex-row items-center justify-between mb-6">
+            <Text className="text-foreground text-2xl font-bold" style={FONT.bold}>
+              {title}
+            </Text>
+            <Pressable
+              onPress={onClose}
+              accessibilityRole="button"
+              accessibilityLabel={translate("common.cancel")}
+              className="w-10 h-10 items-center justify-center rounded-full bg-border"
+            >
+              <X size={20} color={COLORS.foreground} />
+            </Pressable>
+          </View>
+          {children}
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
+}
 
 export default function VehiclesScreen() {
+  const t = useT();
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
-  const [refreshing, setRefreshing] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  // Add vehicle modal
-  const [addModalVisible, setAddModalVisible] = useState(false);
-  const [vehicleIdInput, setVehicleIdInput] = useState("");
-  const [nicknameInput, setNicknameInput] = useState("");
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [plateError, setPlateError] = useState<string | null>(null);
+  // Add
+  const [addVisible, setAddVisible] = useState(false);
+  const [plate, setPlate] = useState("");
+  const [nickname, setNickname] = useState("");
+  const [note, setNote] = useState("");
+  const [plateErr, setPlateErr] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
-  // QR modal
-  const [qrModalVisible, setQrModalVisible] = useState(false);
-  const [selectedVehicleQR, setSelectedVehicleQR] = useState<VehicleQR | null>(null);
-  const [selectedVehicleName, setSelectedVehicleName] = useState<string>("");
-  const [loadingQR, setLoadingQR] = useState(false);
+  // Edit
+  const [editing, setEditing] = useState<Vehicle | null>(null);
+  const [editNickname, setEditNickname] = useState("");
+  const [editNote, setEditNote] = useState("");
+  const [saving, setSaving] = useState(false);
 
+  // QR
+  const [qr, setQr] = useState<VehicleQR | null>(null);
+  const [qrName, setQrName] = useState("");
+  const [qrLoading, setQrLoading] = useState(false);
+  const [qrVisible, setQrVisible] = useState(false);
   const [sharing, setSharing] = useState(false);
 
+  const load = useCallback(async () => {
+    try {
+      setVehicles(await fetchMyVehicles());
+      setLoadError(null);
+    } catch (error: any) {
+      setLoadError(error?.message ?? translate("vehicles.loadFailed"));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      load();
+    }, [load])
+  );
+
+  const onRefresh = async () => {
+    setRefreshing(true);
+    await load();
+    setRefreshing(false);
+  };
+
+  const onPlateChange = (text: string) => {
+    const upper = text.toUpperCase();
+    setPlate(upper);
+    // Only judge the plate once it could be complete, so typing isn't shouted at.
+    setPlateErr(normalizeLicensePlate(upper).length >= 4 ? plateError(upper) : null);
+  };
+
+  const closeAdd = () => {
+    setAddVisible(false);
+    setPlate("");
+    setNickname("");
+    setNote("");
+    setPlateErr(null);
+  };
+
+  const add = async () => {
+    const err = plateError(plate);
+    if (err) {
+      setPlateErr(err);
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const created = await registerVehicle(normalizeLicensePlate(plate), nickname.trim() || undefined);
+      const withNote = note.trim() ? await updateVehicle(created.id, { driver_note: note.trim() }) : created;
+      setVehicles((prev) => [...prev, withNote]);
+      closeAdd();
+      openQr(withNote);
+    } catch (error: any) {
+      const message: string = error?.message ?? "";
+      if (message.includes("Invalid license plate")) setPlateErr(t("vehicles.plateInvalid"));
+      else RNAlert.alert(t("vehicles.registerFailed"), message || t("common.tryAgain"));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const openEdit = (v: Vehicle) => {
+    setEditing(v);
+    setEditNickname(v.nickname ?? "");
+    setEditNote(v.driver_note ?? "");
+  };
+
+  const saveEdit = async () => {
+    if (!editing) return;
+    setSaving(true);
+    try {
+      const updated = await updateVehicle(editing.id, { nickname: editNickname.trim(), driver_note: editNote.trim() });
+      setVehicles((prev) => prev.map((v) => (v.id === updated.id ? { ...v, ...updated } : v)));
+      setEditing(null);
+    } catch (error: any) {
+      RNAlert.alert(t("vehicles.saveFailed"), error?.message ?? t("common.tryAgain"));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const openQr = async (v: Vehicle) => {
+    setQrName(v.nickname || t("common.vehicle"));
+    setQr(null);
+    setQrVisible(true);
+    setQrLoading(true);
+    try {
+      setQr(await fetchVehicleQR(v.id));
+    } catch {
+      setQrVisible(false);
+      RNAlert.alert(t("vehicles.qrFailed"));
+    } finally {
+      setQrLoading(false);
+    }
+  };
+
   // Save the sticker PNG and open the share sheet (print, AirDrop, email, save to Photos/Files).
-  const handleShareQR = async () => {
-    if (!selectedVehicleQR || sharing) return;
+  const shareQr = async () => {
+    if (!qr || sharing) return;
     setSharing(true);
     try {
       if (!(await Sharing.isAvailableAsync())) {
-        RNAlert.alert("Sharing isn't available", "Take a screenshot of the QR code to print it.");
+        RNAlert.alert(t("vehicles.shareUnavailable"), t("vehicles.shareUnavailableBody"));
         return;
       }
-      const base64 = selectedVehicleQR.qr_code_data.replace(/^data:image\/png;base64,/, "");
-      const name = (selectedVehicleName || "vehicle").replace(/[^A-Za-z0-9_-]+/g, "-").toLowerCase();
+      const base64 = qr.qr_code_data.replace(/^data:image\/png;base64,/, "");
+      const name = (qrName || "vehicle").replace(/[^A-Za-z0-9_-]+/g, "-").toLowerCase();
       const uri = `${FileSystem.cacheDirectory}vizinhoalert-${name}.png`;
       await FileSystem.writeAsStringAsync(uri, base64, { encoding: FileSystem.EncodingType.Base64 });
-      await Sharing.shareAsync(uri, { mimeType: "image/png", dialogTitle: "VizinhoAlert sticker", UTI: "public.png" });
+      await Sharing.shareAsync(uri, { mimeType: "image/png", dialogTitle: "VizinhoAlert", UTI: "public.png" });
     } catch (error: any) {
-      RNAlert.alert("Couldn't share the sticker", error?.message ?? "Please try again.");
+      RNAlert.alert(t("vehicles.shareFailed"), error?.message ?? t("common.tryAgain"));
     } finally {
       setSharing(false);
     }
   };
 
-  const loadVehicles = async () => {
-    try {
-      const data = await fetchMyVehicles();
-      setVehicles(data);
-    } catch (error) {
-      console.error("Failed to load vehicles:", error);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useFocusEffect(
-    useCallback(() => {
-      loadVehicles();
-    }, [])
-  );
-
-  const onRefresh = async () => {
-    setRefreshing(true);
-    await loadVehicles();
-    setRefreshing(false);
-  };
-
-  // Handle license plate input changes with validation
-  const handlePlateInputChange = (text: string) => {
-    // Auto-uppercase and allow typing
-    const upper = text.toUpperCase();
-    setVehicleIdInput(upper);
-    
-    // Clear error while typing if plate becomes valid
-    if (upper.trim()) {
-      const normalized = normalizeLicensePlate(upper);
-      if (normalized.length >= 4) {
-        const error = getLicensePlateError(upper);
-        setPlateError(error);
-      } else {
-        setPlateError(null);
-      }
-    } else {
-      setPlateError(null);
-    }
-  };
-
-  const handleAddVehicle = async () => {
-    if (!vehicleIdInput.trim() || isSubmitting) return;
-
-    // Validate license plate before submitting
-    const error = getLicensePlateError(vehicleIdInput);
-    if (error) {
-      setPlateError(error);
-      return;
-    }
-
-    // Normalize the plate before sending
-    const normalizedPlate = normalizeLicensePlate(vehicleIdInput);
-
-    setIsSubmitting(true);
-    try {
-      const newVehicle = await registerVehicle(
-        normalizedPlate,
-        nicknameInput.trim() || undefined
-      );
-      setVehicles((prev) => [...prev, newVehicle]);
-      setAddModalVisible(false);
-      setVehicleIdInput("");
-      setNicknameInput("");
-      setPlateError(null);
-    } catch (error: any) {
-      // Handle specific validation errors from backend
-      const message = error.message || "Failed to register vehicle.";
-      if (message.includes("Invalid license plate")) {
-        setPlateError("Enter a valid UK or European license plate");
-      } else {
-        RNAlert.alert("Registration Failed", message);
-      }
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const handleShowQR = async (vehicle: Vehicle) => {
-    setLoadingQR(true);
-    setSelectedVehicleName(vehicle.nickname || "Vehicle");
-    setQrModalVisible(true);
-
-    try {
-      const qrData = await fetchVehicleQR(vehicle.id);
-      setSelectedVehicleQR(qrData);
-    } catch (error) {
-      console.error("Failed to load QR:", error);
-      RNAlert.alert("Error", "Failed to load QR code.");
-      setQrModalVisible(false);
-    } finally {
-      setLoadingQR(false);
-    }
-  };
-
-  const handleDeleteVehicle = (vehicle: Vehicle) => {
-    RNAlert.alert(
-      "Delete Vehicle",
-      `Are you sure you want to remove "${vehicle.nickname || "this vehicle"}"?`,
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Delete",
-          style: "destructive",
-          onPress: async () => {
-            try {
-              await deleteVehicle(vehicle.id);
-              setVehicles((prev) => prev.filter((v) => v.id !== vehicle.id));
-            } catch (error) {
-              RNAlert.alert("Error", "Failed to delete vehicle.");
-            }
-          },
+  const confirmDelete = (v: Vehicle) => {
+    RNAlert.alert(t("vehicles.deleteTitle"), t("vehicles.deleteBody"), [
+      { text: t("common.cancel"), style: "cancel" },
+      {
+        text: t("common.delete"),
+        style: "destructive",
+        onPress: async () => {
+          try {
+            await deleteVehicle(v.id);
+            setVehicles((prev) => prev.filter((x) => x.id !== v.id));
+          } catch {
+            RNAlert.alert(t("vehicles.deleteFailed"));
+          }
         },
-      ]
-    );
+      },
+    ]);
   };
+
+  const renderVehicle = ({ item: v }: { item: Vehicle }) => (
+    <View className="bg-card border border-border rounded-xl p-4 mb-4">
+      <View className="flex-row items-center">
+        <View className="w-12 h-12 rounded-lg bg-info/15 items-center justify-center mr-4">
+          <Car size={24} color={COLORS.info} />
+        </View>
+        <View className="flex-1">
+          <Text className="text-foreground text-lg font-semibold" style={FONT.bold}>
+            {v.nickname || t("common.vehicle")}
+          </Text>
+          <Text className="text-muted text-xs" style={FONT.mono}>
+            {t("vehicles.added", { date: formatDate(v.created_at) })}
+          </Text>
+        </View>
+      </View>
+      {v.driver_note ? (
+        <View className="mt-3 border-l-2 border-info pl-3">
+          <Text className="text-muted text-sm">{v.driver_note}</Text>
+        </View>
+      ) : null}
+      <View className="flex-row gap-2 mt-4">
+        <View className="flex-1">
+          <Button label="QR" icon={QrCode} compact onPress={() => openQr(v)} />
+        </View>
+        <View className="flex-1">
+          <Button label={t("vehicles.edit")} icon={Pencil} compact variant="secondary" onPress={() => openEdit(v)} />
+        </View>
+        <Pressable
+          onPress={() => confirmDelete(v)}
+          accessibilityRole="button"
+          accessibilityLabel={t("common.delete")}
+          className="w-11 rounded-xl bg-urgent/15 items-center justify-center"
+        >
+          <Trash2 size={18} color={COLORS.urgent} />
+        </Pressable>
+      </View>
+    </View>
+  );
 
   return (
     <SafeAreaView className="flex-1 bg-background" edges={["bottom"]}>
-      <ScrollView
-        className="flex-1 px-4 pt-4"
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={onRefresh}
-            tintColor="#00d4ff"
-          />
+      <FlatList
+        data={loading ? [] : vehicles}
+        keyExtractor={(v) => v.id}
+        renderItem={renderVehicle}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={COLORS.info} />}
+        contentContainerStyle={{ padding: 16, paddingBottom: 112 }}
+        ListHeaderComponent={
+          <View>
+            {loadError ? <Banner tone="error" title={loadError} body={t("home.tapRetry")} onPress={onRefresh} /> : null}
+            {loading ? <SkeletonList rows={2} height={140} /> : null}
+          </View>
         }
-      >
-        {loading ? (
-          <View className="items-center justify-center py-20">
-            <Text className="text-muted">Loading vehicles...</Text>
-          </View>
-        ) : vehicles.length === 0 ? (
-          <View className="items-center justify-center px-8 py-20">
-            <View className="w-20 h-20 rounded-full bg-border/50 items-center justify-center mb-6">
-              <Car size={36} color="#6b7280" strokeWidth={1.5} />
-            </View>
+        ListEmptyComponent={
+          loading || loadError ? null : (
+            <EmptyState
+              icon={Car}
+              title={t("vehicles.emptyTitle")}
+              body={t("vehicles.emptyBody")}
+              action={{ label: t("vehicles.add"), onPress: () => setAddVisible(true) }}
+            />
+          )
+        }
+      />
 
-            <Text
-              className="text-foreground text-xl font-bold mb-3 text-center"
-              style={{ fontFamily: "SpaceGrotesk_700Bold" }}
-            >
-              No Vehicles Yet
-            </Text>
-
-            <Text className="text-muted text-center text-base mb-4">
-              Register your vehicle to receive alerts from neighbors when
-              something needs your attention.
-            </Text>
-          </View>
-        ) : (
-          vehicles.map((vehicle) => (
-            <View
-              key={vehicle.id}
-              className="bg-background border border-border rounded-lg p-4 mb-4"
-            >
-              <View className="flex-row items-center justify-between">
-                <View className="flex-row items-center flex-1">
-                  <View className="w-12 h-12 rounded-lg bg-info/15 items-center justify-center mr-4">
-                    <Car size={24} color="#00d4ff" />
-                  </View>
-                  <View className="flex-1">
-                    <Text
-                      className="text-foreground text-lg font-semibold"
-                      style={{ fontFamily: "SpaceGrotesk_700Bold" }}
-                    >
-                      {vehicle.nickname || "Vehicle"}
-                    </Text>
-                    <Text
-                      className="text-muted text-xs"
-                      style={{ fontFamily: "IBMPlexMono_400Regular" }}
-                    >
-                      Added {new Date(vehicle.created_at).toLocaleDateString()}
-                    </Text>
-                  </View>
-                </View>
-
-                <View className="flex-row gap-2">
-                  <Pressable
-                    onPress={() => handleShowQR(vehicle)}
-                    className="w-10 h-10 rounded-lg bg-info/15 items-center justify-center"
-                  >
-                    <QrCode size={20} color="#00d4ff" />
-                  </Pressable>
-                  <Pressable
-                    onPress={() => handleDeleteVehicle(vehicle)}
-                    className="w-10 h-10 rounded-lg bg-urgent/15 items-center justify-center"
-                  >
-                    <Trash2 size={20} color="#ff3b30" />
-                  </Pressable>
-                </View>
-              </View>
-            </View>
-          ))
-        )}
-
-        <View className="h-24" />
-      </ScrollView>
-
-      {/* Add Vehicle FAB */}
-      <View className="absolute bottom-6 right-4">
-        <Pressable
-          onPress={() => setAddModalVisible(true)}
-          className="w-14 h-14 rounded-full bg-info items-center justify-center"
-          style={{
-            shadowColor: "#00d4ff",
-            shadowOffset: { width: 0, height: 4 },
-            shadowOpacity: 0.3,
-            shadowRadius: 8,
-            elevation: 8,
-          }}
-        >
-          <Plus size={28} color="#1a1d23" strokeWidth={2.5} />
-        </Pressable>
-      </View>
-
-      {/* Add Vehicle Modal */}
-      <Modal
-        visible={addModalVisible}
-        animationType="slide"
-        transparent
-        onRequestClose={() => setAddModalVisible(false)}
-      >
-        <View className="flex-1 bg-black/60 justify-end">
-          <View className="bg-background rounded-t-3xl pt-6 pb-10 px-4">
-            <View className="flex-row items-center justify-between mb-6 px-2">
-              <Text
-                className="text-foreground text-2xl font-bold"
-                style={{ fontFamily: "SpaceGrotesk_700Bold" }}
-              >
-                Add Vehicle
-              </Text>
-              <Pressable
-                onPress={() => setAddModalVisible(false)}
-                className="w-10 h-10 items-center justify-center rounded-full bg-border"
-              >
-                <X size={20} color="#f4f1ea" />
-              </Pressable>
-            </View>
-
-            <View className="mb-4">
-              <Text className="text-foreground text-sm font-medium mb-2">
-                License Plate (UK or EU)
-              </Text>
-              <TextInput
-                value={vehicleIdInput}
-                onChangeText={handlePlateInputChange}
-                placeholder="e.g., AB12CDE"
-                placeholderTextColor="#6b7280"
-                className={`bg-border/50 rounded-lg px-4 py-3 text-foreground ${
-                  plateError ? "border border-urgent" : ""
-                }`}
-                autoCapitalize="characters"
-                autoCorrect={false}
-                maxLength={14}
-              />
-              {plateError ? (
-                <Text className="text-urgent text-xs mt-2">{plateError}</Text>
-              ) : (
-                <Text className="text-muted text-xs mt-2">
-                  UK (AB12CDE), Ireland (12D12345), Portugal (AA12BB), Spain, France, Germany, Italy and most EU formats. Only a one-way hash of your plate is stored.
-                </Text>
-              )}
-            </View>
-
-            <View className="mb-6">
-              <Text className="text-foreground text-sm font-medium mb-2">
-                Nickname (Optional)
-              </Text>
-              <TextInput
-                value={nicknameInput}
-                onChangeText={setNicknameInput}
-                placeholder="e.g., Family Car"
-                placeholderTextColor="#6b7280"
-                className="bg-border/50 rounded-lg px-4 py-3 text-foreground"
-              />
-            </View>
-
-            <Pressable
-              onPress={handleAddVehicle}
-              disabled={!vehicleIdInput.trim() || isSubmitting || !!plateError}
-              className={`py-4 rounded-lg items-center ${
-                vehicleIdInput.trim() && !isSubmitting && !plateError ? "bg-info" : "bg-border"
-              }`}
-            >
-              <Text
-                className={`font-bold text-base ${
-                  vehicleIdInput.trim() && !isSubmitting && !plateError
-                    ? "text-background"
-                    : "text-muted"
-                }`}
-                style={{ fontFamily: "SpaceGrotesk_700Bold" }}
-              >
-                {isSubmitting ? "Registering..." : "Register Vehicle"}
-              </Text>
-            </Pressable>
-          </View>
+      {vehicles.length > 0 ? (
+        <View className="absolute bottom-6 left-4 right-4">
+          <Button label={t("vehicles.add")} icon={Plus} onPress={() => setAddVisible(true)} />
         </View>
-      </Modal>
+      ) : null}
 
-      {/* QR Code Modal */}
-      <Modal
-        visible={qrModalVisible}
-        animationType="fade"
-        transparent
-        onRequestClose={() => setQrModalVisible(false)}
-      >
+      <Sheet visible={addVisible} title={t("vehicles.addTitle")} onClose={closeAdd}>
+        <Field
+          label={t("vehicles.plate")}
+          value={plate}
+          onChangeText={onPlateChange}
+          placeholder="AA-12-BB"
+          autoCapitalize="characters"
+          autoCorrect={false}
+          maxLength={14}
+          error={plateErr}
+          help={t("vehicles.plateHelp")}
+        />
+        <Field
+          label={t("vehicles.nickname")}
+          value={nickname}
+          onChangeText={setNickname}
+          placeholder={t("vehicles.nicknamePlaceholder")}
+          maxLength={50}
+        />
+        <Field
+          label={t("vehicles.note")}
+          value={note}
+          onChangeText={setNote}
+          placeholder={t("vehicles.notePlaceholder")}
+          maxLength={80}
+          help={t("vehicles.noteHelp")}
+        />
+        <Button
+          label={submitting ? t("vehicles.registering") : t("vehicles.register")}
+          onPress={add}
+          busy={submitting}
+          disabled={!plate.trim() || !!plateErr}
+        />
+      </Sheet>
+
+      <Sheet visible={!!editing} title={t("vehicles.editTitle")} onClose={() => setEditing(null)}>
+        <Field
+          label={t("vehicles.nickname")}
+          value={editNickname}
+          onChangeText={setEditNickname}
+          placeholder={t("vehicles.nicknamePlaceholder")}
+          maxLength={50}
+        />
+        <Field
+          label={t("vehicles.note")}
+          value={editNote}
+          onChangeText={setEditNote}
+          placeholder={t("vehicles.notePlaceholder")}
+          maxLength={80}
+          help={t("vehicles.noteHelp")}
+        />
+        <Button label={t("common.save")} onPress={saveEdit} busy={saving} />
+      </Sheet>
+
+      <Modal visible={qrVisible} animationType="fade" transparent onRequestClose={() => setQrVisible(false)}>
         <View className="flex-1 bg-black/80 justify-center items-center px-6">
           <View className="bg-background rounded-2xl p-6 w-full max-w-sm items-center border border-border">
             <View className="flex-row items-center justify-between w-full mb-4">
-              <Text
-                className="text-foreground text-xl font-bold"
-                style={{ fontFamily: "SpaceGrotesk_700Bold" }}
-              >
-                {selectedVehicleName}
+              <Text className="text-foreground text-xl font-bold flex-1" style={FONT.bold}>
+                {qrName}
               </Text>
               <Pressable
-                onPress={() => {
-                  setQrModalVisible(false);
-                  setSelectedVehicleQR(null);
-                }}
-                className="w-8 h-8 items-center justify-center rounded-full bg-border"
+                onPress={() => setQrVisible(false)}
+                accessibilityRole="button"
+                accessibilityLabel={t("common.done")}
+                className="w-9 h-9 items-center justify-center rounded-full bg-border"
               >
-                <X size={16} color="#f4f1ea" />
+                <X size={16} color={COLORS.foreground} />
               </Pressable>
             </View>
-
-            {loadingQR ? (
-              <View className="w-64 h-64 items-center justify-center">
-                <Text className="text-muted">Loading QR code...</Text>
-              </View>
-            ) : selectedVehicleQR ? (
-              <View className="items-center">
-                <Image
-                  source={{ uri: selectedVehicleQR.qr_code_data }}
-                  style={{ width: 240, height: 240 }}
-                  resizeMode="contain"
-                />
-                <Text className="text-muted text-sm text-center mt-4">
-                  Print this QR code and place it on your vehicle's dashboard
-                  or window.
-                </Text>
-              </View>
-            ) : null}
-
-            {selectedVehicleQR ? (
-              <Pressable
-                onPress={handleShareQR}
-                disabled={sharing}
-                className="bg-info w-full py-3 rounded-lg items-center mt-4"
-              >
-                <Text
-                  className="text-background font-bold"
-                  style={{ fontFamily: "SpaceGrotesk_700Bold" }}
-                >
-                  {sharing ? "Preparing..." : "Share or print sticker"}
-                </Text>
-              </Pressable>
-            ) : null}
-
-            <Pressable
-              onPress={() => {
-                setQrModalVisible(false);
-                setSelectedVehicleQR(null);
-              }}
-              className="bg-border w-full py-3 rounded-lg items-center mt-3"
-            >
-              <Text
-                className="text-foreground font-bold"
-                style={{ fontFamily: "SpaceGrotesk_700Bold" }}
-              >
-                Done
-              </Text>
-            </Pressable>
+            {qrLoading || !qr ? (
+              <View className="rounded-xl bg-card" style={{ width: 240, height: 318 }} />
+            ) : (
+              <Image source={{ uri: qr.qr_code_data }} style={{ width: 240, height: 318, borderRadius: 8 }} resizeMode="contain" accessibilityLabel="QR" />
+            )}
+            <Text className="text-muted text-sm text-center mt-4">{t("vehicles.qrHelp")}</Text>
+            <View className="w-full mt-4">
+              <Button
+                label={sharing ? t("vehicles.preparing") : t("vehicles.share")}
+                onPress={shareQr}
+                busy={sharing}
+                disabled={!qr}
+              />
+            </View>
           </View>
         </View>
       </Modal>

@@ -8,7 +8,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.clock import utcnow
 from app.core.config import settings
-from app.models.alert import Alert, AlertType
+from app.core.i18n import alert_message, status_update
+from app.models.alert import Alert
+from app.models.device import Device
 from app.models.push_token import PushToken
 
 
@@ -23,27 +25,13 @@ MAX_TOKEN_FAILURES = 5
 # Swapped out in tests.
 http_client_factory = httpx.AsyncClient
 
-ALERT_TYPE_MESSAGES = {
-    AlertType.LIGHTS_ON: "Your vehicle's lights appear to be on",
-    AlertType.WINDOW_OPEN: "A window on your vehicle appears to be open",
-    AlertType.ALARM_TRIGGERED: "Your vehicle's alarm has been triggered",
-    AlertType.PARKING_ISSUE: "There's a parking issue with your vehicle",
-    AlertType.DAMAGE_SPOTTED: "Damage has been spotted on your vehicle",
-    AlertType.TOWING_RISK: "Your vehicle may be at risk of towing",
-    AlertType.OBSTRUCTION: "Your vehicle may be causing an obstruction",
-    AlertType.GENERAL: "Someone has sent an alert about your vehicle",
-}
-
-
-def build_messages(tokens: List[PushToken], alert: Alert, vehicle_nickname: str | None = None) -> List[dict]:
-    body = ALERT_TYPE_MESSAGES.get(alert.alert_type, "New alert for your vehicle")
-    title = f"VizinhoAlert · {vehicle_nickname}" if vehicle_nickname else "VizinhoAlert"
+def build_messages(tokens: List[PushToken], title: str, body: str, data: dict) -> List[dict]:
     return [
         {
             "to": token.token,
             "title": title,
             "body": body,
-            "data": {"alert_id": str(alert.id), "alert_type": alert.alert_type.value},
+            "data": data,
             "sound": "default",
             "priority": "high",
             "channelId": ANDROID_CHANNEL_ID,
@@ -74,13 +62,8 @@ def apply_tickets(tokens: List[PushToken], tickets: List[dict]) -> int:
     return accepted
 
 
-async def send_push_notification(
-    db: AsyncSession,
-    device_id: uuid.UUID,
-    alert: Alert,
-    vehicle_nickname: str | None = None,
-) -> bool:
-    """Push an alert to every active token of the vehicle owner's device(s)."""
+async def send_to_device(db: AsyncSession, device_id: uuid.UUID, title: str, body: str, data: dict) -> bool:
+    """Push one message to every active token of a device. True if Expo accepted any."""
     result = await db.execute(
         select(PushToken).where(PushToken.device_id == device_id, PushToken.is_active.is_(True))
     )
@@ -94,7 +77,7 @@ async def send_push_notification(
 
     try:
         async with http_client_factory(timeout=10.0) as client:
-            response = await client.post(EXPO_PUSH_URL, json=build_messages(tokens, alert, vehicle_nickname), headers=headers)
+            response = await client.post(EXPO_PUSH_URL, json=build_messages(tokens, title, body, data), headers=headers)
     except httpx.HTTPError as exc:
         log.warning("push send failed: %s", exc)
         return False
@@ -106,7 +89,31 @@ async def send_push_notification(
     tickets = (response.json() or {}).get("data") or []
     if isinstance(tickets, dict):  # a single message gets a single ticket object
         tickets = [tickets]
-    if apply_tickets(tokens, tickets) > 0:
+    return apply_tickets(tokens, tickets) > 0
+
+
+async def send_push_notification(
+    db: AsyncSession,
+    owner: Device,
+    alert: Alert,
+    vehicle_nickname: str | None = None,
+) -> bool:
+    """Tell the vehicle owner about a new alert, in the owner's language."""
+    locale = owner.locale
+    title = f"VizinhoAlert · {vehicle_nickname}" if vehicle_nickname else "VizinhoAlert"
+    body = alert_message(locale, alert.alert_type.value)
+    data = {"kind": "alert", "alert_id": str(alert.id), "alert_type": alert.alert_type.value}
+    if await send_to_device(db, owner.id, title, body, data):
         alert.notification_sent_at = utcnow()
         return True
     return False
+
+
+async def send_status_update(db: AsyncSession, sender: Device, alert: Alert) -> bool:
+    """Tell an app sender that the owner acknowledged or resolved their alert."""
+    status = alert.status.value
+    title, body = status_update(sender.locale, status)
+    if not body:
+        return False
+    data = {"kind": "status", "alert_id": str(alert.id), "status": status}
+    return await send_to_device(db, sender.id, title, body, data)

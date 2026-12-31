@@ -70,8 +70,8 @@ class Alert(Base):
     )
     
     # Location where alert was created (approximate)
-    latitude = Column(Float, nullable=False)
-    longitude = Column(Float, nullable=False)
+    latitude = Column(Float, nullable=True)
+    longitude = Column(Float, nullable=True)
     
     # Timestamps (timezone-aware to match Postgres schema)
     created_at = Column(DateTime(timezone=True), default=utcnow)
@@ -85,6 +85,11 @@ class Alert(Base):
     acknowledged_at = Column(DateTime(timezone=True), nullable=True)
     resolved_at = Column(DateTime(timezone=True), nullable=True)
     
+    # Web sender's private key for reading the owner's reply, and the last status
+    # the sender was told about.
+    status_key = Column(String(64), nullable=True, unique=True)
+    sender_notified_status = Column(String(20), nullable=True)
+
     # Abuse tracking
     is_flagged = Column(Boolean, default=False)
     flagged_at = Column(DateTime(timezone=True), nullable=True)

@@ -22,8 +22,8 @@ export interface Alert {
   id: string;
   alert_type: string;
   status: AlertStatus;
-  latitude: number;
-  longitude: number;
+  latitude: number | null;
+  longitude: number | null;
   created_at: string;
   expires_at: string;
   notification_sent_at: string | null;
@@ -32,11 +32,23 @@ export interface Alert {
   is_flagged: boolean;
 }
 
+// An alert this phone sent, with the owner's answer
+export interface SentAlert {
+  id: string;
+  alert_type: string;
+  status: AlertStatus;
+  created_at: string;
+  acknowledged_at: string | null;
+  resolved_at: string | null;
+  vehicle_nickname: string | null;
+}
+
 // Vehicle from backend API
 export interface Vehicle {
   id: string;
   qr_code_token: string;
   nickname: string | null;
+  driver_note?: string | null;
   is_active: boolean;
   created_at: string;
   // Auto-detected country from plate format

@@ -14,6 +14,7 @@ from app.core.security import (
 from app.core.rate_limiter import limiter
 from app.models.device import Device
 from app.core.clock import utcnow
+from app.core.i18n import normalize_locale
 from app.schemas.device import (
     DeviceRegisterRequest,
     DeviceRegisterResponse,
@@ -47,9 +48,11 @@ async def register_device(
     if device:
         # Update last seen
         device.last_seen_at = utcnow()
-        if data.latitude and data.longitude:
+        if data.latitude is not None and data.longitude is not None:
             device.last_latitude = data.latitude
             device.last_longitude = data.longitude
+        if data.locale:
+            device.locale = normalize_locale(data.locale)
     else:
         # Create new device - let SQLAlchemy default generate UUID
         device = Device(
@@ -57,6 +60,7 @@ async def register_device(
             anonymous_token=generate_anonymous_token(),
             last_latitude=data.latitude,
             last_longitude=data.longitude,
+            locale=normalize_locale(data.locale),
         )
         db.add(device)
     
@@ -110,9 +114,12 @@ async def update_device(
             detail="Device not found"
         )
     
-    device.last_latitude = data.latitude
-    device.last_longitude = data.longitude
-    
+    if data.latitude is not None and data.longitude is not None:
+        device.last_latitude = data.latitude
+        device.last_longitude = data.longitude
+    if data.locale:
+        device.locale = normalize_locale(data.locale)
+
     if data.alert_radius_km is not None:
         device.alert_radius_km = data.alert_radius_km
     

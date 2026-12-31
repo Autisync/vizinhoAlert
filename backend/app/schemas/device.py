@@ -9,6 +9,8 @@ class DeviceRegisterRequest(BaseModel):
     device_id: str = Field(..., min_length=16, max_length=64, description="Unique device identifier")
     latitude: Optional[float] = Field(None, ge=-90, le=90)
     longitude: Optional[float] = Field(None, ge=-180, le=180)
+    # Phone language, e.g. "pt-PT"; push messages are sent in it.
+    locale: Optional[str] = Field(None, max_length=16)
 
 
 class DeviceRegisterResponse(BaseModel):
@@ -21,9 +23,10 @@ class DeviceRegisterResponse(BaseModel):
 
 
 class DeviceUpdateLocationRequest(BaseModel):
-    """Request to update device location"""
-    latitude: float = Field(..., ge=-90, le=90)
-    longitude: float = Field(..., ge=-180, le=180)
+    """Update this phone's settings (all fields optional)"""
+    latitude: Optional[float] = Field(None, ge=-90, le=90)
+    longitude: Optional[float] = Field(None, ge=-180, le=180)
+    locale: Optional[str] = Field(None, max_length=16)
     alert_radius_km: Optional[float] = Field(None, ge=0.5, le=5.0)
 
 
@@ -31,6 +34,7 @@ class DeviceResponse(BaseModel):
     """Device information response"""
     id: UUID
     alert_radius_km: float
+    locale: Optional[str] = None
     is_active: bool
     created_at: datetime
     last_seen_at: datetime

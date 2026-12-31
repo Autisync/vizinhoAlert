@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
@@ -14,6 +15,7 @@ from app.core.config import settings
 from app.core.database import async_session_maker, init_db
 from app.core.rate_limiter import limiter
 from app.services.cleanup_service import cleanup_loop
+from app.web.routes import render_home, router as web_router
 
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -48,6 +50,7 @@ app = FastAPI(
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
+app.add_middleware(GZipMiddleware, minimum_size=1024)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.allowed_origins_list,
@@ -68,10 +71,15 @@ async def global_exception_handler(request: Request, exc: Exception):
 
 
 app.include_router(api_router, prefix="/api/v1")
+# Web scan page: https://<host>/vehicle/<token>, opened from the sticker's QR code.
+app.include_router(web_router)
 
 
 @app.get("/")
-async def root():
+async def root(request: Request, lang: str | None = None):
+    # A browser gets the landing page; API clients and health checks keep the JSON.
+    if "text/html" in request.headers.get("accept", ""):
+        return render_home(request, lang)
     return {
         "service": "VizinhoAlert API",
         "version": __version__,

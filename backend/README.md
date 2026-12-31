@@ -123,6 +123,18 @@ uvicorn app.main:app --reload
 - `POST /api/v1/alerts/{id}/resolve` - Owner: "Sorted"
 - `POST /api/v1/alerts/{id}/report` - Owner: report a false or abusive alert (`{"reason": "false_alert" | "harassment" | "spam"}`)
 
+### Alerts sent by this phone
+- `GET /api/v1/alerts/sent` - Alerts this phone sent, with the owner's answer (On my way / Sorted)
+
+### Vehicles: note for people who scan
+- `PATCH /api/v1/vehicles/{id}` - `{"nickname": "...", "driver_note": "Back in 10 min"}` (empty string clears)
+
+### Web scan page (no app needed)
+- `GET /vehicle/{qr_token}` - The page a phone camera opens from the sticker, in Portuguese or English (`?lang=pt|en`, else the browser's language)
+- `POST /vehicle/{qr_token}/alert` - `{"alert_type": "lights_on", "latitude"?: 38.7, "longitude"?: -9.1}`; the browser gets an anonymous cookie device, so cooldowns, hourly limits and bans apply; 6 per hour per IP
+- `GET /vehicle/status/{status_key}` - What the owner answered, for the sender's page only
+- `GET /` - Landing page for browsers (JSON for API clients)
+
 ### Push Notifications
 - `POST /api/v1/push/token` - Register push token
 - `DELETE /api/v1/push/token` - Remove push token (token in the JSON body)
@@ -235,6 +247,12 @@ See `.env.example` for the full list. The important ones:
 | EXPO_ACCESS_TOKEN | Only with Expo "enhanced push security" | empty |
 | CLEANUP_INTERVAL_MINUTES | Retention job interval, 0 = off | 60 |
 | QR_CODE_BASE_URL | Base URL printed in the QR stickers | https://vizinhoalert.eu/vehicle |
+
+## Database migrations
+
+`init_db()` runs at start-up: an empty database gets `migrations/001_initial_schema.sql`,
+then every later `NNN_*.sql` file is applied once, in order, and recorded in
+`schema_migrations`. Add a new numbered file for each schema change; never edit an applied one.
 
 ## Deploying
 

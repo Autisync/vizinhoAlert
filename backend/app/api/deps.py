@@ -4,10 +4,10 @@ from fastapi import Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.clock import utcnow
 from app.core.database import get_db
 from app.core.security import verify_token
 from app.models.device import Device
+from app.services.alert_service import check_not_banned
 
 
 async def get_active_device(
@@ -25,11 +25,5 @@ async def get_active_device(
             detail="Device not registered",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    if device.is_banned:
-        if device.ban_expires_at is not None and device.ban_expires_at <= utcnow():
-            device.is_banned = False
-            device.ban_reason = None
-            device.ban_expires_at = None
-        else:
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="This device can't send alerts right now")
+    check_not_banned(device)
     return device

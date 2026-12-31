@@ -1,7 +1,8 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Platform } from "react-native";
 import * as Crypto from "expo-crypto";
-import { Alert, AlertReportReason, Vehicle, VehicleQR } from "@/types/alerts";
+import { Alert, AlertReportReason, SentAlert, Vehicle, VehicleQR } from "@/types/alerts";
+import { getLocale } from "@/lib/i18n";
 import { AlertType, normalizeAlertType } from "@/lib/constants/alertTypes";
 
 // Centralized API base URL configuration
@@ -33,6 +34,19 @@ const DEVICE_ID_KEY = "vizinhoalert_device_id";
 const JWT_TOKEN_KEY = "@vizinhoalert:jwt_token";
 const DEVICE_UUID_KEY = "@vizinhoalert:device_uuid";
 const PUSH_TOKEN_REGISTERED_KEY = "@vizinhoalert:push_token_registered";
+
+const REQUEST_TIMEOUT_MS = 15000;
+
+/** fetch that gives up after 15 s instead of hanging on a bad connection. */
+async function fetchWithTimeout(url: string, options: RequestInit = {}): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /** Pull FastAPI's {"detail": ...} out of an error response. */
 async function readError(response: Response, fallback: string): Promise<string> {
@@ -89,7 +103,7 @@ export async function registerDevice(
   checkMixedContent();
   
   try {
-    const response = await fetch(`${API_BASE_URL}/auth/register`, {
+    const response = await fetchWithTimeout(`${API_BASE_URL}/auth/register`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -98,6 +112,7 @@ export async function registerDevice(
         device_id: deviceId,
         latitude: latitude ?? null,
         longitude: longitude ?? null,
+        locale: getLocale(),
       }),
     });
 
@@ -166,7 +181,7 @@ async function authFetch(
   const token = await ensureAuthenticated();
 
   try {
-    const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+    const response = await fetchWithTimeout(`${API_BASE_URL}${endpoint}`, {
       ...options,
       headers: {
         ...options.headers,
@@ -181,7 +196,7 @@ async function authFetch(
       sessionRefreshed = false;
       const newToken = await ensureAuthenticated();
 
-      return fetch(`${API_BASE_URL}${endpoint}`, {
+      return fetchWithTimeout(`${API_BASE_URL}${endpoint}`, {
         ...options,
         headers: {
           ...options.headers,
@@ -216,11 +231,20 @@ export async function fetchMyAlerts(): Promise<Alert[]> {
   return data.alerts || [];
 }
 
+export async function fetchSentAlerts(): Promise<SentAlert[]> {
+  const response = await authFetch("/alerts/sent");
+  if (!response.ok) {
+    throw new Error(await readError(response, "Couldn't load sent alerts"));
+  }
+  const data = await response.json();
+  return data.alerts || [];
+}
+
 export async function createAlert(
   vehicleQrToken: string,
   alertType: AlertType | string,
-  latitude: number,
-  longitude: number
+  latitude?: number | null,
+  longitude?: number | null
 ): Promise<Alert> {
   // CRITICAL: Normalize alert type to lowercase to match Postgres enum
   // This handles uppercase values like "LIGHTS_ON" -> "lights_on"
@@ -229,8 +253,8 @@ export async function createAlert(
   const payload = {
     vehicle_qr_token: vehicleQrToken,
     alert_type: normalizedAlertType,
-    latitude,
-    longitude,
+    latitude: latitude ?? null,
+    longitude: longitude ?? null,
   };
   
   // Log payload in dev mode (without sensitive data)
@@ -285,6 +309,31 @@ export async function registerVehicle(
   }
 
   return response.json();
+}
+
+export async function updateVehicle(
+  vehicleId: string,
+  changes: { nickname?: string; driver_note?: string }
+): Promise<Vehicle> {
+  const response = await authFetch(`/vehicles/${vehicleId}`, {
+    method: "PATCH",
+    body: JSON.stringify(changes),
+  });
+  if (!response.ok) {
+    throw new Error(await readError(response, "Couldn't save the changes"));
+  }
+  return response.json();
+}
+
+/** Tell the server which language to send push messages in. */
+export async function updateDeviceLocale(locale: string): Promise<void> {
+  const response = await authFetch("/auth/me", {
+    method: "PATCH",
+    body: JSON.stringify({ locale }),
+  });
+  if (!response.ok) {
+    throw new Error(await readError(response, "Couldn't save the language"));
+  }
 }
 
 export async function fetchVehicleQR(vehicleId: string): Promise<VehicleQR> {

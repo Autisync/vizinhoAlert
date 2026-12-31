@@ -75,6 +75,7 @@ export function isAlertType(x: string): x is AlertType {
  */
 export interface AlertTypeConfig {
   type: AlertType;
+  /** English fallback; screens show t(`alert.${type}`). */
   label: string;
   icon: string;
   color: "warning" | "info" | "urgent";
@@ -83,16 +84,19 @@ export interface AlertTypeConfig {
 /**
  * Alert types with UI metadata
  */
+// Ordered by how often neighbours need them, most urgent first.
 export const ALERT_TYPE_CONFIGS: AlertTypeConfig[] = [
-  { type: "lights_on", label: "Lights On", icon: "lightbulb", color: "warning" },
-  { type: "window_open", label: "Window Open", icon: "square", color: "info" },
-  { type: "alarm_triggered", label: "Alarm Triggered", icon: "siren", color: "urgent" },
-  { type: "parking_issue", label: "Parking Issue", icon: "parking-circle", color: "warning" },
-  { type: "damage_spotted", label: "Damage Spotted", icon: "alert-triangle", color: "urgent" },
-  { type: "towing_risk", label: "Towing Risk", icon: "truck", color: "urgent" },
-  { type: "obstruction", label: "Obstruction", icon: "ban", color: "warning" },
-  { type: "general", label: "General Alert", icon: "bell", color: "info" },
+  { type: "lights_on", label: "Lights on", icon: "lightbulb", color: "warning" },
+  { type: "window_open", label: "Window open", icon: "square", color: "info" },
+  { type: "alarm_triggered", label: "Alarm going off", icon: "siren", color: "urgent" },
+  { type: "towing_risk", label: "Towing risk", icon: "truck", color: "urgent" },
+  { type: "obstruction", label: "Blocking the way", icon: "ban", color: "warning" },
+  { type: "parking_issue", label: "Parking issue", icon: "parking-circle", color: "warning" },
+  { type: "damage_spotted", label: "Damage spotted", icon: "alert-triangle", color: "urgent" },
+  { type: "general", label: "General alert", icon: "bell", color: "info" },
 ];
+
+export const ALERT_COLORS = { warning: "#ff9500", info: "#00d4ff", urgent: "#ff3b30" } as const;
 
 /**
  * Get config for an alert type

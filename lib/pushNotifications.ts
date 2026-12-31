@@ -28,7 +28,11 @@ let configured = false;
  * channel, and runs `onOpen` when the owner taps a notification.
  * Returns a function that removes the tap listener.
  */
-export async function configureNotifications(onOpen: (alertId?: string) => void): Promise<() => void> {
+export type NotificationKind = "alert" | "status";
+
+export async function configureNotifications(
+  onOpen: (alertId?: string, kind?: NotificationKind) => void
+): Promise<() => void> {
   if (!pushSupported()) return () => {};
 
   const Notifications = await getNotificationsModule();
@@ -55,18 +59,17 @@ export async function configureNotifications(onOpen: (alertId?: string) => void)
     }
   }
 
-  const alertIdOf = (response: { notification: { request: { content: { data?: any } } } }) => {
-    const id = response.notification.request.content.data?.alert_id;
-    return typeof id === "string" ? id : undefined;
+  const open = (response: { notification: { request: { content: { data?: any } } } }) => {
+    const data = response.notification.request.content.data ?? {};
+    const id = typeof data.alert_id === "string" ? data.alert_id : undefined;
+    onOpen(id, data.kind === "status" ? "status" : "alert");
   };
 
   // App opened from a notification while it was closed.
   const last = await Notifications.getLastNotificationResponseAsync();
-  if (last) onOpen(alertIdOf(last));
+  if (last) open(last);
 
-  const subscription = Notifications.addNotificationResponseReceivedListener((response) => {
-    onOpen(alertIdOf(response));
-  });
+  const subscription = Notifications.addNotificationResponseReceivedListener(open);
   return () => subscription.remove();
 }
 

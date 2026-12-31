@@ -67,8 +67,11 @@ def fake_expo(monkeypatch):
     return FakeExpo
 
 
-async def register(client) -> dict:
-    r = await client.post("/auth/register", json={"device_id": uuid.uuid4().hex})
+async def register(client, locale=None) -> dict:
+    body = {"device_id": uuid.uuid4().hex}
+    if locale:
+        body["locale"] = locale
+    r = await client.post("/auth/register", json=body)
     assert r.status_code == 200, r.text
     return {"Authorization": f"Bearer {r.json()['access_token']}"}
 
@@ -111,7 +114,9 @@ async def test_alert_round_trip_with_push(client, fake_expo):
     alert = r.json()
     assert alert["alert_type"] == "lights_on"
     assert alert["status"] == "active"
-    assert alert["notification_sent_at"] is not None
+    # the push goes out right after the response
+    fetched = (await client.get(f"/alerts/{alert['id']}", headers=owner)).json()
+    assert fetched["notification_sent_at"] is not None
 
     message = fake_expo.sent[0][0]
     assert message["to"] == "ExponentPushToken[abc123def456]"
@@ -188,7 +193,8 @@ async def test_dead_push_token_is_switched_off(client, fake_expo):
     fake_expo.tickets = [{"status": "error", "message": "gone", "details": {"error": "DeviceNotRegistered"}}]
     neighbour = await register(client)
     alert = (await send_alert(client, neighbour, vehicle["qr_code_token"])).json()
-    assert alert["notification_sent_at"] is None
+    fetched = (await client.get(f"/alerts/{alert['id']}", headers=owner)).json()
+    assert fetched["notification_sent_at"] is None
 
     fake_expo.sent = []
     neighbour2 = await register(client)
@@ -241,3 +247,106 @@ async def test_cleanup_removes_expired_alerts(client):
         await db.commit()
     result = await run_cleanup_once(async_session_maker)
     assert result["alerts"] >= 1
+
+
+@pytest.fixture
+async def web():
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="https://test") as c:
+        yield c
+
+
+async def test_migrations_recorded():
+    async with async_session_maker() as db:
+        versions = set((await db.execute(text("SELECT version FROM schema_migrations"))).scalars().all())
+    assert {"001_initial_schema", "002_web_alerts_locale_notes"} <= versions
+
+
+async def test_owner_gets_push_in_their_language(client, fake_expo):
+    owner = await register(client, locale="pt-PT")
+    r = await client.post("/vehicles", json={"vehicle_id": random_plate()}, headers=owner)
+    await client.post("/push/token", json={"token": "ExponentPushToken[ptowner00001]", "platform": "ios"}, headers=owner)
+    neighbour = await register(client)
+    await send_alert(client, neighbour, r.json()["qr_code_token"], "towing_risk")
+    assert fake_expo.sent[0][0]["body"] == "O seu carro pode ser rebocado"
+
+
+async def test_alert_without_location(client):
+    _, vehicle = await owner_with_vehicle(client)
+    neighbour = await register(client)
+    r = await client.post("/alerts", json={"vehicle_qr_token": vehicle["qr_code_token"], "alert_type": "general"}, headers=neighbour)
+    assert r.status_code == 201 and r.json()["latitude"] is None
+
+
+async def test_sender_hears_back(client, fake_expo):
+    owner, vehicle = await owner_with_vehicle(client)
+    neighbour = await register(client, locale="en")
+    await client.post("/push/token", json={"token": "ExponentPushToken[sender000001]", "platform": "android"}, headers=neighbour)
+    alert = (await send_alert(client, neighbour, vehicle["qr_code_token"])).json()
+    fake_expo.sent = []
+    await client.post(f"/alerts/{alert['id']}/acknowledge", headers=owner)
+    assert fake_expo.sent[0][0]["to"] == "ExponentPushToken[sender000001]"
+    assert fake_expo.sent[0][0]["data"]["status"] == "acknowledged"
+    await client.post(f"/alerts/{alert['id']}/acknowledge", headers=owner)   # no change, no second push
+    assert len(fake_expo.sent) == 1
+    sent = (await client.get("/alerts/sent", headers=neighbour)).json()["alerts"]
+    assert sent[0]["id"] == alert["id"] and sent[0]["status"] == "acknowledged"
+    assert sent[0]["vehicle_nickname"] == "Blue Clio"
+
+
+async def test_driver_note_on_web_page(client, web):
+    owner, vehicle = await owner_with_vehicle(client, nickname="Carro <azul>")
+    r = await client.patch(f"/vehicles/{vehicle['id']}", json={"driver_note": "Volto em 10 min"}, headers=owner)
+    assert r.json()["driver_note"] == "Volto em 10 min"
+    page = await web.get(f"/vehicle/{vehicle['qr_code_token']}", headers={"Accept-Language": "pt-PT,pt;q=0.9"})
+    assert page.status_code == 200
+    assert "Volto em 10 min" in page.text and "Avisar o dono" in page.text
+    assert "Carro &lt;azul&gt;" in page.text           # escaped
+    assert "nonce-" in page.headers["content-security-policy"]
+    en = await web.get(f"/vehicle/{vehicle['qr_code_token']}?lang=en")
+    assert "Alert the owner" in en.text
+
+
+async def test_unknown_sticker_page(web):
+    page = await web.get("/vehicle/doesnotexist000000000000")
+    assert page.status_code == 404 and "não está ativo" in page.text
+
+
+async def test_web_alert_round_trip(client, web, fake_expo):
+    owner, vehicle = await owner_with_vehicle(client)
+    await client.post("/push/token", json={"token": "ExponentPushToken[webowner0001]", "platform": "ios"}, headers=owner)
+    token = vehicle["qr_code_token"]
+    r = await web.post(f"/vehicle/{token}/alert", json={"alert_type": "LIGHTS_ON"})
+    assert r.status_code == 201, r.text
+    assert "va_sid" in r.headers.get("set-cookie", "")
+    key = r.json()["status_key"]
+    assert fake_expo.sent and fake_expo.sent[0][0]["to"] == "ExponentPushToken[webowner0001]"
+
+    assert (await web.get(f"/vehicle/status/{key}")).json()["status"] == "active"
+    alerts = (await client.get("/alerts", headers=owner)).json()["alerts"]
+    await client.post(f"/alerts/{alerts[0]['id']}/resolve", headers=owner)
+    assert (await web.get(f"/vehicle/status/{key}")).json()["status"] == "resolved"
+
+    # same browser (cookie kept), same car: cooldown
+    again = await web.post(f"/vehicle/{token}/alert", json={"alert_type": "window_open"})
+    assert again.status_code == 429 and again.json()["code"] == "cooldown"
+
+
+async def test_web_alert_refuses_cross_site(client, web):
+    _, vehicle = await owner_with_vehicle(client)
+    r = await web.post(f"/vehicle/{vehicle['qr_code_token']}/alert", json={"alert_type": "general"},
+                       headers={"Sec-Fetch-Site": "cross-site"})
+    assert r.status_code == 403
+
+
+async def test_status_key_never_leaks_to_owner(client, web):
+    owner, vehicle = await owner_with_vehicle(client)
+    await web.post(f"/vehicle/{vehicle['qr_code_token']}/alert", json={"alert_type": "general"})
+    alert = (await client.get("/alerts", headers=owner)).json()["alerts"][0]
+    assert "status_key" not in alert
+
+
+async def test_browser_root_gets_landing_page(web):
+    r = await web.get("/", headers={"Accept": "text/html"})
+    assert r.status_code == 200 and "VizinhoAlert" in r.text
+    assert (await web.get("/")).json()["version"] == "1.2.0"

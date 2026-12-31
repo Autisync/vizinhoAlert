@@ -1,97 +1,92 @@
 import React from "react";
-import { View, Text, Pressable, Modal, ScrollView } from "react-native";
+import { View, Text, Pressable, Modal, ScrollView, Switch, ActivityIndicator } from "react-native";
 import { X } from "lucide-react-native";
-import { AlertType, ALERT_TYPE_CONFIGS } from "@/lib/constants/alertTypes";
+import { AlertType, ALERT_COLORS, ALERT_TYPE_CONFIGS } from "@/lib/constants/alertTypes";
 import { AlertIcon } from "@/components/AlertIcon";
+import { COLORS, FONT } from "@/components/ui";
+import { useT, type I18nKey } from "@/lib/i18n";
 
 interface AlertTypeSelectorModalProps {
   visible: boolean;
   onClose: () => void;
   onSelectType: (type: AlertType) => void;
+  shareLocation: boolean;
+  onShareLocationChange: (value: boolean) => void;
+  sending?: boolean;
 }
-
-const colorMap = {
-  warning: "#ff9500",
-  info: "#00d4ff",
-  urgent: "#ff3b30",
-};
-
-const bgColorMap = {
-  warning: "rgba(255, 149, 0, 0.1)",
-  info: "rgba(0, 212, 255, 0.1)",
-  urgent: "rgba(255, 59, 48, 0.1)",
-};
-
-const borderColorMap = {
-  warning: "rgba(255, 149, 0, 0.3)",
-  info: "rgba(0, 212, 255, 0.3)",
-  urgent: "rgba(255, 59, 48, 0.3)",
-};
 
 export function AlertTypeSelectorModal({
   visible,
   onClose,
   onSelectType,
+  shareLocation,
+  onShareLocationChange,
+  sending = false,
 }: AlertTypeSelectorModalProps) {
+  const t = useT();
   return (
-    <Modal
-      visible={visible}
-      animationType="slide"
-      transparent
-      onRequestClose={onClose}
-    >
+    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <View className="flex-1 bg-black/60 justify-end">
-        <View className="bg-background rounded-t-3xl pt-6 pb-10 px-4">
-          <View className="flex-row items-center justify-between mb-6 px-2">
-            <Text
-              className="text-foreground text-2xl font-bold"
-              style={{ fontFamily: "SpaceGrotesk_700Bold" }}
-            >
-              Select Alert Type
+        <View className="bg-background rounded-t-3xl pt-6 pb-10 px-4" style={{ maxHeight: "90%" }}>
+          <View className="flex-row items-center justify-between mb-1 px-2">
+            <Text className="text-foreground text-2xl font-bold" style={FONT.bold}>
+              {t("scan.pickTitle")}
             </Text>
             <Pressable
               onPress={onClose}
+              accessibilityRole="button"
+              accessibilityLabel={t("common.cancel")}
               className="w-10 h-10 items-center justify-center rounded-full bg-border"
             >
-              <X size={20} color="#f4f1ea" />
+              <X size={20} color={COLORS.foreground} />
             </Pressable>
           </View>
+          <Text className="text-muted text-sm mb-5 px-2">{t("scan.pickBody")}</Text>
 
-          <ScrollView
-            contentContainerStyle={{
-              flexDirection: "row",
-              flexWrap: "wrap",
-              justifyContent: "space-between",
-            }}
-          >
-            {ALERT_TYPE_CONFIGS.map((alertType) => (
-              <Pressable
-                key={alertType.type}
-                onPress={() => onSelectType(alertType.type)}
-                className="w-[48%] mb-4 rounded-xl p-4 items-center justify-center"
-                style={{
-                  backgroundColor: bgColorMap[alertType.color],
-                  borderWidth: 1,
-                  borderColor: borderColorMap[alertType.color],
-                  minHeight: 120,
-                }}
-              >
-                <View className="mb-3">
-                  <AlertIcon
-                    icon={alertType.icon}
-                    color={colorMap[alertType.color]}
-                    size={32}
-                  />
-                </View>
-                <Text
-                  className="text-foreground text-center text-sm font-semibold"
-                  style={{ fontFamily: "SpaceGrotesk_700Bold" }}
+          <ScrollView contentContainerStyle={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between" }}>
+            {ALERT_TYPE_CONFIGS.map((c) => {
+              const color = ALERT_COLORS[c.color];
+              return (
+                <Pressable
+                  key={c.type}
+                  onPress={() => onSelectType(c.type)}
+                  disabled={sending}
+                  accessibilityRole="button"
+                  accessibilityLabel={t(`alert.${c.type}` as I18nKey)}
+                  className="w-[48%] mb-3 rounded-xl p-4 justify-between"
+                  style={{
+                    backgroundColor: `${color}1a`,
+                    borderWidth: 1,
+                    borderColor: `${color}4d`,
+                    minHeight: 104,
+                    opacity: sending ? 0.5 : 1,
+                  }}
                 >
-                  {alertType.label}
-                </Text>
-              </Pressable>
-            ))}
+                  <AlertIcon icon={c.icon} color={color} size={28} />
+                  <Text className="text-foreground text-sm font-semibold mt-3" style={FONT.bold}>
+                    {t(`alert.${c.type}` as I18nKey)}
+                  </Text>
+                </Pressable>
+              );
+            })}
           </ScrollView>
+
+          <View className="flex-row items-center justify-between px-2 mt-3">
+            <Text className="text-muted text-sm flex-1 mr-3">{t("scan.shareLocation")}</Text>
+            <Switch
+              value={shareLocation}
+              onValueChange={onShareLocationChange}
+              trackColor={{ true: COLORS.info, false: COLORS.border }}
+              thumbColor={COLORS.foreground}
+            />
+          </View>
+
+          {sending ? (
+            <View className="flex-row items-center justify-center mt-4">
+              <ActivityIndicator color={COLORS.info} />
+              <Text className="text-muted ml-2">{t("scan.sending")}</Text>
+            </View>
+          ) : null}
         </View>
       </View>
     </Modal>
