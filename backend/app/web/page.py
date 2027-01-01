@@ -87,7 +87,7 @@ function setStatus(s){
   return s==='resolved'||s==='flagged'||s==='expired';
 }
 function setDelivery(d,s){
-  var answered=(s==='acknowledged'||s==='resolved'),failed=(d==='failed'&&!answered);
+  var answered=(s==='acknowledged'||s==='resolved'||s==='flagged'),failed=(d==='failed'&&!answered);
   done.classList.toggle('failed',failed);
   document.getElementById('sent-title').textContent=failed?cfg.t.failed_title:(d==='sent'||answered?cfg.t.sent_title:cfg.t.pending_title);
   document.getElementById('sent-lead').textContent=answered?'':(cfg.t['delivery_'+d]||cfg.t.delivery_pending);
@@ -96,20 +96,22 @@ var polls=0;
 function poll(key){
   fetch(cfg.statusUrl+key,{headers:{'Accept':'application/json'}}).then(function(r){return r.ok?r.json():null}).then(function(j){
     if(!j){return}
-    setDelivery(j.delivery,j.status);
+    setDelivery(j.delivery,j.status);remember(key,j.delivery,j.status);
     if(setStatus(j.status))return;
     if(++polls<180)setTimeout(function(){poll(key)},polls<12?5000:10000);
   }).catch(function(){setTimeout(function(){poll(key)},10000)});
 }
-function finished(key,delivery){form.hidden=true;done.hidden=false;setDelivery(delivery);window.scrollTo(0,0);poll(key)}
-try{var saved=JSON.parse(localStorage.getItem(KEY)||'null');if(saved&&Date.now()-saved.at<3*3600e3){finished(saved.key,saved.delivery)}}catch(e){}
+var savedAt=Date.now();
+function remember(key,d,s){try{localStorage.setItem(KEY,JSON.stringify({key:key,delivery:d,status:s,at:savedAt}))}catch(e){}}
+function finished(key,delivery,status){form.hidden=true;done.hidden=false;setDelivery(delivery,status);if(status)setStatus(status);window.scrollTo(0,0);poll(key)}
+try{var saved=JSON.parse(localStorage.getItem(KEY)||'null');if(saved&&Date.now()-saved.at<3*3600e3){savedAt=saved.at;finished(saved.key,saved.delivery,saved.status)}}catch(e){}
 function send(type,coords){
   var body={alert_type:type};if(coords){body.latitude=coords.latitude;body.longitude=coords.longitude}
   fetch(cfg.alertUrl,{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},credentials:'same-origin',body:JSON.stringify(body)})
   .then(function(r){return r.json().then(function(j){return{ok:r.ok,status:r.status,j:j}})})
   .then(function(res){
     lock(false);
-    if(res.ok){try{localStorage.setItem(KEY,JSON.stringify({key:res.j.status_key,delivery:res.j.delivery,at:Date.now()}))}catch(e){}finished(res.j.status_key,res.j.delivery);return}
+    if(res.ok){savedAt=Date.now();remember(res.j.status_key,res.j.delivery,res.j.status);finished(res.j.status_key,res.j.delivery);return}
     var code=res.j&&res.j.code;show(cfg.t['err_'+code]||(res.status===429?cfg.t.err_rate:cfg.t.err_generic));
   }).catch(function(){lock(false);show(cfg.t.err_generic)});
 }
