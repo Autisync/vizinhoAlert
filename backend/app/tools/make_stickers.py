@@ -9,6 +9,7 @@ the PDF (the database keeps hashes), so keep the file until the batch is handed 
 """
 import argparse
 import asyncio
+import os
 import secrets
 from pathlib import Path
 
@@ -54,11 +55,16 @@ async def make_batch(count: int, batch: str, out: Path) -> None:
     items = [(secrets.token_urlsafe(32), generate_code()) for _ in range(count)]
     pages = build_pages(items)
     # Write the file first: a batch in the database without its codes would be useless.
-    with out.open("xb") as f:
+    # Owner-only, because it holds the codes; never overwrites an earlier batch.
+    with os.fdopen(os.open(out, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as f:
         pages[0].save(f, format="PDF", save_all=True, append_images=pages[1:], resolution=DPI)
-    async with async_session_maker() as db:
-        db.add_all(Sticker(qr_code_token=t, activation_code_hash=hash_code(c), batch=batch) for t, c in items)
-        await db.commit()
+    try:
+        async with async_session_maker() as db:
+            db.add_all(Sticker(qr_code_token=t, activation_code_hash=hash_code(c), batch=batch) for t, c in items)
+            await db.commit()
+    except Exception:
+        out.unlink()  # stickers the database doesn't know would never work
+        raise
 
 
 def main() -> None:

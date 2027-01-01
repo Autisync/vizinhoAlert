@@ -112,7 +112,7 @@ uvicorn app.main:app --reload
 - `POST /api/v1/auth/register` - Register device (anonymous)
 - `GET /api/v1/auth/me` - Get device info
 - `PATCH /api/v1/auth/me` - Update language/radius
-- `PUT /api/v1/auth/me/email` - `{"email": "..."}` sends a six-digit code (15 minutes, five tries); `POST .../verify` `{"code": "123456"}` confirms it; `DELETE` removes the address
+- `PUT /api/v1/auth/me/email` - `{"email": "..."}` sends a six-digit code (15 minutes; ten wrong tries block new codes for a day); `POST .../verify` `{"code": "123456"}` confirms it; `DELETE` removes the address
 - `DELETE /api/v1/auth/me` - Delete device (GDPR erasure)
 
 ### Vehicles

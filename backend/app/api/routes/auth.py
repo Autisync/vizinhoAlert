@@ -34,7 +34,7 @@ router = APIRouter()
 
 
 EMAIL_CODE_MINUTES = 15
-EMAIL_CODE_ATTEMPTS = 5
+EMAIL_CODE_ATTEMPTS = 10  # across codes, until a day passes without asking for one
 
 
 def _device_response(device: Device) -> DeviceResponse:
@@ -168,7 +168,15 @@ async def set_email(
     """Send a six-digit code to a backup address. Nothing else is sent there until it is verified."""
     if not email_service.email_enabled():
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Email isn't available")
+    # Lock the row so parallel requests can't all pass the checks.
+    await db.refresh(device, with_for_update=True)
     now = utcnow()
+    if device.email_code_sent_at and device.email_code_sent_at < now - timedelta(days=1):
+        device.email_code_attempts = 0
+    if device.email_code_attempts >= EMAIL_CODE_ATTEMPTS:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Too many wrong codes. Try again in a day"
+        )
     if device.email_code_sent_at and device.email_code_sent_at > now - timedelta(minutes=1):
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Wait a minute before asking for another code"
@@ -177,10 +185,13 @@ async def set_email(
     device.email_pending = data.email
     device.email_code_hash = hash_email_code(device.id, code)
     device.email_code_sent_at = now
-    device.email_code_attempts = 0
     await db.commit()
     subject, body = email_code_message(device.locale, code, EMAIL_CODE_MINUTES)
     if not await email_service.send_email(data.email, subject, body):
+        # Nobody received this code: forget it and let them try again straight away.
+        device.email_pending = device.email_code_hash = None
+        device.email_code_sent_at = now - timedelta(minutes=1)
+        await db.commit()
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Couldn't send the email")
     await db.refresh(device)
     return _device_response(device)
@@ -209,6 +220,7 @@ async def verify_email(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="The code is wrong or has expired")
     device.email = device.email_pending
     device.email_pending = device.email_code_hash = None
+    device.email_code_attempts = 0
     await db.commit()
     await db.refresh(device)
     return _device_response(device)

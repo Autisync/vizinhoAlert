@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -95,6 +95,7 @@ export default function VehiclesScreen() {
   const [cardBusyId, setCardBusyId] = useState<string | null>(null);
 
   const [qr, setQr] = useState<VehicleQR | null>(null);
+  const qrFor = useRef<string | null>(null); // the vehicle whose sticker is on screen
   const [sharing, setSharing] = useState(false);
 
   const nameOf = (v: Vehicle | null) => v?.nickname || t("common.vehicle");
@@ -149,10 +150,13 @@ export default function VehiclesScreen() {
   const openQr = async (v: Vehicle) => {
     setSelected(v);
     setQr(null);
+    qrFor.current = v.id;
     show("qr");
     try {
-      setQr(await fetchVehicleQR(v.id));
+      const loaded = await fetchVehicleQR(v.id);
+      if (qrFor.current === v.id) setQr(loaded);
     } catch {
+      if (qrFor.current !== v.id) return;
       setVisible(false);
       RNAlert.alert(t("vehicles.qrFailed"));
     }

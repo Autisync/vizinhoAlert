@@ -469,6 +469,11 @@ async def test_sticker_batch_tool(tmp_path):
     out = tmp_path / "s.pdf"
     await make_batch(5, "garage-1", out)
     assert out.read_bytes()[:4] == b"%PDF"
+    assert out.stat().st_mode & 0o077 == 0   # it holds the codes
+    other = tmp_path / "t.pdf"
+    with pytest.raises(Exception):
+        await make_batch(1, "x" * 51, other)   # the database refuses the label
+    assert not other.exists()
     async with async_session_maker() as db:
         assert await db.scalar(select(func.count(Sticker.id)).where(Sticker.batch == "garage-1")) == 5
 
@@ -558,14 +563,50 @@ async def test_email_is_the_backup_for_push(client, web, mailbox, fake_expo):
     assert (await client.delete("/auth/me/email", headers=owner)).json()["email"] is None
 
 
-async def test_email_code_allows_five_guesses(client, mailbox):
+async def age_email_code(**delta):
+    async with async_session_maker() as db:
+        await db.execute(update(Device).where(Device.email_code_sent_at.is_not(None))
+                         .values(email_code_sent_at=utcnow() - timedelta(**delta)))
+        await db.commit()
+
+
+async def test_email_guesses_are_capped_across_codes(client, mailbox):
     owner = await register(client)
-    await client.put("/auth/me/email", json={"email": "dona@example.pt"}, headers=owner)
-    code = mailbox[0][1].split()[0]
-    wrong = "000000" if code != "000000" else "111111"
-    for _ in range(5):
-        await client.post("/auth/me/email/verify", json={"code": wrong}, headers=owner)
+    ask = lambda: client.put("/auth/me/email", json={"email": "dona@example.pt"}, headers=owner)
+    for _ in range(2):
+        assert (await ask()).status_code == 200
+        code = mailbox[-1][1].split()[0]
+        wrong = "000000" if code != "000000" else "111111"
+        for _ in range(5):
+            await client.post("/auth/me/email/verify", json={"code": wrong}, headers=owner)
+        await age_email_code(minutes=2)
     assert (await client.post("/auth/me/email/verify", json={"code": code}, headers=owner)).status_code == 400
+    assert (await ask()).status_code == 429
+    await age_email_code(days=2)
+    assert (await ask()).status_code == 200
+
+
+async def test_parallel_email_requests_send_one_code(client, mailbox):
+    import asyncio
+    owner = await register(client)
+    results = await asyncio.gather(*(
+        client.put("/auth/me/email", json={"email": f"d{i}@example.pt"}, headers=owner) for i in range(3)
+    ))
+    assert sorted(r.status_code for r in results) == [200, 429, 429] and len(mailbox) == 1
+
+
+async def test_email_that_cannot_be_sent_can_be_retried(client, mailbox, monkeypatch):
+    from app.services import email_service
+    owner = await register(client)
+    working = email_service._send
+
+    def broken(*_):
+        raise OSError("down")
+    monkeypatch.setattr(email_service, "_send", broken)
+    assert (await client.put("/auth/me/email", json={"email": "d@example.pt"}, headers=owner)).status_code == 502
+    assert (await client.get("/auth/me", headers=owner)).json()["email_pending"] is None
+    monkeypatch.setattr(email_service, "_send", working)
+    assert (await client.put("/auth/me/email", json={"email": "d@example.pt"}, headers=owner)).status_code == 200
 
 
 async def test_email_is_off_without_smtp(client):
