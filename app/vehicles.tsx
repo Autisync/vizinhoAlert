@@ -406,6 +406,7 @@ export default function VehiclesScreen() {
           compact
           variant="secondary"
           busy={recoveryBusyId === v.id}
+          disabled={recoveryBusyId !== null}
           onPress={() => onRecoveryPress(v)}
         />
       </View>

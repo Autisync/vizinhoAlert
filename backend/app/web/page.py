@@ -89,7 +89,7 @@ function setStatus(s){
 function setDelivery(d,s){
   var answered=(s==='acknowledged'||s==='resolved'),failed=(d==='failed'&&!answered);
   done.classList.toggle('failed',failed);
-  document.getElementById('sent-title').textContent=failed?cfg.t.failed_title:cfg.t.sent_title;
+  document.getElementById('sent-title').textContent=failed?cfg.t.failed_title:(d==='sent'||answered?cfg.t.sent_title:cfg.t.pending_title);
   document.getElementById('sent-lead').textContent=answered?'':(cfg.t['delivery_'+d]||cfg.t.delivery_pending);
 }
 var polls=0;
@@ -102,14 +102,14 @@ function poll(key){
   }).catch(function(){setTimeout(function(){poll(key)},10000)});
 }
 function finished(key,delivery){form.hidden=true;done.hidden=false;setDelivery(delivery);window.scrollTo(0,0);poll(key)}
-try{var saved=JSON.parse(localStorage.getItem(KEY)||'null');if(saved&&Date.now()-saved.at<3*3600e3){finished(saved.key)}}catch(e){}
+try{var saved=JSON.parse(localStorage.getItem(KEY)||'null');if(saved&&Date.now()-saved.at<3*3600e3){finished(saved.key,saved.delivery)}}catch(e){}
 function send(type,coords){
   var body={alert_type:type};if(coords){body.latitude=coords.latitude;body.longitude=coords.longitude}
   fetch(cfg.alertUrl,{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},credentials:'same-origin',body:JSON.stringify(body)})
   .then(function(r){return r.json().then(function(j){return{ok:r.ok,status:r.status,j:j}})})
   .then(function(res){
     lock(false);
-    if(res.ok){try{localStorage.setItem(KEY,JSON.stringify({key:res.j.status_key,at:Date.now()}))}catch(e){}finished(res.j.status_key,res.j.delivery);return}
+    if(res.ok){try{localStorage.setItem(KEY,JSON.stringify({key:res.j.status_key,delivery:res.j.delivery,at:Date.now()}))}catch(e){}finished(res.j.status_key,res.j.delivery);return}
     var code=res.j&&res.j.code;show(cfg.t['err_'+code]||(res.status===429?cfg.t.err_rate:cfg.t.err_generic));
   }).catch(function(){lock(false);show(cfg.t.err_generic)});
 }
@@ -159,7 +159,7 @@ def vehicle_page(locale: str, token: str, nickname: Optional[str], driver_note: 
         "statusUrl": "/vehicle/status/",
         "t": {k: t[k] for k in (
             "waiting", "acknowledged", "resolved", "flagged", "expired",
-            "sent_title", "failed_title", "delivery_pending", "delivery_sent", "delivery_failed",
+            "sent_title", "pending_title", "failed_title", "delivery_pending", "delivery_sent", "delivery_failed",
             "err_cooldown", "err_hourly_limit", "err_blocked", "err_rate", "err_generic",
         )},
     }
@@ -172,7 +172,7 @@ def vehicle_page(locale: str, token: str, nickname: Optional[str], driver_note: 
         '<div class="msg" id="msg" role="alert" hidden></div></div>'
         '<section class="done" id="done" hidden><div class="tick"><svg viewBox="0 0 24 24" width="30" height="30" '
         'fill="none" stroke="#34c759" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
-        f'<path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div><h1 id="sent-title">{_e(t["sent_title"])}</h1><p class="lead" id="sent-lead">{_e(t["delivery_pending"])}</p>'
+        f'<path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div><h1 id="sent-title">{_e(t["pending_title"])}</h1><p class="lead" id="sent-lead">{_e(t["delivery_pending"])}</p>'
         f'<div class="status" id="st" aria-live="polite"><span class="dot live"></span><span id="st-text">{_e(t["waiting"])}</span></div></section>'
         f'<script type="application/json" id="cfg">{cfg_json}</script><script nonce="{nonce}">{SCRIPT}</script>'
     )

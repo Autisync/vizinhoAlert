@@ -29,11 +29,13 @@ MAX_VEHICLES_PER_DEVICE = 5
 
 
 async def _check_vehicle_cap(db: AsyncSession, device_id: uuid.UUID) -> None:
+    # Lock the phone's row until commit, so two requests at once can't both pass the check.
+    await db.execute(select(Device.id).where(Device.id == device_id).with_for_update())
     owned = await db.scalar(select(func.count(Vehicle.id)).where(Vehicle.device_id == device_id))
     if (owned or 0) >= MAX_VEHICLES_PER_DEVICE:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"You can register up to {MAX_VEHICLES_PER_DEVICE} vehicles",
+            detail=f"A phone can have up to {MAX_VEHICLES_PER_DEVICE} vehicles",
         )
 
 

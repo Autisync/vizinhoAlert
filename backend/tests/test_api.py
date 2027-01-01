@@ -439,3 +439,22 @@ async def test_recovery_refuses_wrong_or_replaced_codes(client):
         await client.post("/vehicles", json={"vehicle_id": random_plate()}, headers=other)
     assert (await recover(second)).status_code == 400   # five-vehicle cap still applies
     assert len((await client.get("/vehicles", headers=owner)).json()) == 1
+
+
+async def test_simultaneous_registrations_respect_the_cap(client, monkeypatch):
+    import asyncio
+    from app.api.routes import vehicles as routes
+    real_check = routes._check_vehicle_cap
+
+    async def slow_check(*args):   # holds the gap between check and insert open
+        await real_check(*args)
+        await asyncio.sleep(0.2)
+
+    monkeypatch.setattr(routes, "_check_vehicle_cap", slow_check)
+    owner = await register(client)
+    for _ in range(4):
+        await client.post("/vehicles", json={"vehicle_id": random_plate()}, headers=owner)
+    results = await asyncio.gather(
+        *(client.post("/vehicles", json={"vehicle_id": random_plate()}, headers=owner) for _ in range(4))
+    )
+    assert sorted(r.status_code for r in results) == [201, 400, 400, 400]

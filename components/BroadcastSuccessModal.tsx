@@ -18,6 +18,7 @@ export function BroadcastSuccessModal({ visible, onClose, alertType, delivery }:
   const t = useT();
   const failed = delivery === "failed";
   const Icon = failed ? BellOff : CheckCircle;
+  const title = failed ? "scan.failedTitle" : delivery === "sent" ? "scan.sentTitle" : "scan.pendingTitle";
   const body = failed ? "scan.failedBody" : delivery === "sent" ? "scan.sentBody" : "scan.pendingBody";
   return (
     <Modal visible={visible} animationType="fade" transparent onRequestClose={onClose}>
@@ -27,7 +28,7 @@ export function BroadcastSuccessModal({ visible, onClose, alertType, delivery }:
             <Icon size={48} color={failed ? COLORS.warning : COLORS.ok} strokeWidth={1.5} />
           </View>
           <Text className="text-foreground text-2xl font-bold mb-2 text-center" style={FONT.bold}>
-            {t(failed ? "scan.failedTitle" : "scan.sentTitle")}
+            {t(title)}
           </Text>
           <Text className="text-muted text-center mb-6">{t(body)}</Text>
 
