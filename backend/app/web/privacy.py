@@ -44,6 +44,7 @@ POLICY = {
                 "O dono e os condutores do veículo veem o aviso, nunca quem o enviou.",
                 "As notificações passam pela Expo e pela Apple ou Google, que podem tratar dados fora da União Europeia.",
                 "Os fornecedores de alojamento e de email tratam dados por nossa conta. Não vendemos dados nem mostramos publicidade.",
+                "A Autisync está registada em Angola. A nossa equipa pode aceder aos dados a partir de Angola e do Reino Unido.",
             ]),
             ("Bloqueio automático", ["Quem tiver vários avisos denunciados pelos donos fica impedido de enviar avisos durante {ban} dias. Pode contactar-nos para pedir a revisão por uma pessoa."]),
             ("Os seus direitos", [
@@ -83,6 +84,7 @@ POLICY = {
                 "The vehicle's owner and drivers see the alert, never who sent it.",
                 "Notifications pass through Expo and Apple or Google, which may process data outside the European Union.",
                 "Our hosting and email providers process data on our behalf. We don't sell data or show ads.",
+                "Autisync is registered in Angola. Our team may access data from Angola and the United Kingdom.",
             ]),
             ("Automatic blocking", ["Someone whose alerts are reported by several owners can't send alerts for {ban} days. Contact us to have a person review it."]),
             ("Your rights", [

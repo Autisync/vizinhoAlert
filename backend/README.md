@@ -234,8 +234,9 @@ lost slip can't be reissued.
 ## Privacy
 
 The data we keep makes this a service that processes personal data (random phone IDs count
-as personal data under the GDPR). `/privacy` is the policy; set `PRIVACY_CONTROLLER` and
-`PRIVACY_EMAIL` before launch.
+as personal data under the GDPR). `/privacy` is the policy. Autisync's company details
+are the defaults of `PRIVACY_CONTROLLER` and `PRIVACY_EMAIL`. Autisync is registered in Angola,
+so it also needs a representative in the EU (GDPR article 27), named on that page.
 
 1. **Not collected**: Names, phone numbers, number plates
 2. **Hashed**: Phone identifiers and every code (peppered SHA-256)
@@ -277,7 +278,7 @@ See `.env.example` for the full list. The important ones:
 | TRUSTED_PROXIES | Networks whose proxy headers are believed | loopback + private ranges |
 | EXPO_ACCESS_TOKEN | Only with Expo "enhanced push security" | empty |
 | CLEANUP_INTERVAL_MINUTES | Retention job interval, 0 = off | 60 |
-| PRIVACY_CONTROLLER / PRIVACY_EMAIL | Who is legally responsible and where to write; shown on /privacy | empty |
+| PRIVACY_CONTROLLER / PRIVACY_EMAIL | Who is legally responsible and where to write; shown on /privacy | Autisync |
 | SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, SMTP_FROM | Backup email; off while host or sender is empty | empty, 587 |
 | QR_CODE_BASE_URL | Base URL printed in the QR stickers | https://vizinhoalert.eu/vehicle |
 
