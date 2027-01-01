@@ -462,7 +462,7 @@ async def test_printed_sticker_needs_its_activation_code(client, web):
     assert (await redeem(client, thief, code)).json()["kind"] == "activated"
 
 
-async def test_sticker_batch_tool(tmp_path):
+async def test_sticker_batch_tool(tmp_path, monkeypatch):
     from app.models.sticker import Sticker
     from app.tools.make_stickers import make_batch
     from sqlalchemy import func, select
@@ -473,6 +473,10 @@ async def test_sticker_batch_tool(tmp_path):
     other = tmp_path / "t.pdf"
     with pytest.raises(Exception):
         await make_batch(1, "x" * 51, other)   # the database refuses the label
+    assert not other.exists()
+    with monkeypatch.context() as m, pytest.raises(OSError):
+        m.setattr("PIL.Image.Image.save", lambda *_, **__: (_ for _ in ()).throw(OSError("disk full")))
+        await make_batch(1, "garage-1", other)
     assert not other.exists()
     async with async_session_maker() as db:
         assert await db.scalar(select(func.count(Sticker.id)).where(Sticker.batch == "garage-1")) == 5

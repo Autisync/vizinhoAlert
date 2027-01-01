@@ -12,6 +12,7 @@ import asyncio
 import os
 import secrets
 from pathlib import Path
+from typing import Iterator
 
 from PIL import Image, ImageDraw
 
@@ -38,32 +39,31 @@ def _cell(token: str, code: str) -> Image.Image:
     return cell
 
 
-def build_pages(items: list[tuple[str, str]]) -> list[Image.Image]:
+def build_pages(items: list[tuple[str, str]]) -> Iterator[Image.Image]:
     gap_x, gap_y = (PAGE[0] - 2 * W) // 3, (PAGE[1] - 2 * (H + SLIP_H)) // 3
-    pages = []
     for start in range(0, len(items), 4):
         page = Image.new("RGB", PAGE, "#ffffff")
         for i, (token, code) in enumerate(items[start:start + 4]):
             col, row = i % 2, i // 2
             page.paste(_cell(token, code), (gap_x + col * (W + gap_x), gap_y + row * (H + SLIP_H + gap_y)))
-        pages.append(page)
-    return pages
+        yield page
 
 
 async def make_batch(count: int, batch: str, out: Path) -> None:
     await init_db()
     items = [(secrets.token_urlsafe(32), generate_code()) for _ in range(count)]
-    pages = build_pages(items)
     # Write the file first: a batch in the database without its codes would be useless.
     # Owner-only, because it holds the codes; never overwrites an earlier batch.
-    with os.fdopen(os.open(out, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as f:
-        pages[0].save(f, format="PDF", save_all=True, append_images=pages[1:], resolution=DPI)
+    os.close(os.open(out, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
     try:
+        # A page is 14 MB in memory, so add them one at a time.
+        for n, page in enumerate(build_pages(items)):
+            page.save(out, format="PDF", resolution=DPI, append=n > 0)
         async with async_session_maker() as db:
             db.add_all(Sticker(qr_code_token=t, activation_code_hash=hash_code(c), batch=batch) for t, c in items)
             await db.commit()
-    except Exception:
-        out.unlink()  # stickers the database doesn't know would never work
+    except BaseException:
+        out.unlink()  # unfinished, or the database doesn't know these stickers
         raise
 
 
