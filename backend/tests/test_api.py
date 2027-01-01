@@ -468,7 +468,9 @@ async def test_sticker_batch_tool(tmp_path, monkeypatch):
     from sqlalchemy import func, select
     out = tmp_path / "s.pdf"
     await make_batch(5, "garage-1", out)
-    assert out.read_bytes()[:4] == b"%PDF"
+    from PIL import PdfParser
+    with PdfParser.PdfParser(str(out)) as pdf:
+        assert len(pdf.pages) == 2   # four stickers a page; no page overwrites another
     assert out.stat().st_mode & 0o077 == 0   # it holds the codes
     other = tmp_path / "t.pdf"
     with pytest.raises(Exception):
