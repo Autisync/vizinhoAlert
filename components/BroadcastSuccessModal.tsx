@@ -10,7 +10,7 @@ interface BroadcastSuccessModalProps {
   visible: boolean;
   onClose: () => void;
   alertType: AlertType | null;
-  /** Whether a push could be sent to the owner; "pending" when not known yet. */
+  /** Whether the owner could be told; "pending" when not known yet. */
   delivery: AlertDelivery;
 }
 
@@ -18,8 +18,8 @@ export function BroadcastSuccessModal({ visible, onClose, alertType, delivery }:
   const t = useT();
   const failed = delivery === "failed";
   const Icon = failed ? BellOff : CheckCircle;
-  const title = failed ? "scan.failedTitle" : delivery === "sent" ? "scan.sentTitle" : "scan.pendingTitle";
-  const body = failed ? "scan.failedBody" : delivery === "sent" ? "scan.sentBody" : "scan.pendingBody";
+  const title = `scan.${delivery}Title` as const;
+  const body = `scan.${delivery}Body` as const;
   return (
     <Modal visible={visible} animationType="fade" transparent onRequestClose={onClose}>
       <View className="flex-1 bg-black/80 justify-center items-center px-6">

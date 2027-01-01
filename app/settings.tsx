@@ -3,15 +3,18 @@ import { View, Text, ScrollView, Pressable, ActivityIndicator, Linking, Alert as
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
 import Constants from "expo-constants";
-import { BellOff, Car, Info, Shield, Trash2 } from "lucide-react-native";
+import { BellOff, Info, Shield, Trash2 } from "lucide-react-native";
 
 import { deleteMyData, getOrCreateDeviceId, updateDeviceLocale } from "@/lib/api";
 import { notificationsBlocked } from "@/lib/pushNotifications";
 import { ALERT_EXPIRY_DAYS } from "@/types/alerts";
-import { COLORS, FONT, SegmentedControl } from "@/components/ui";
+import { BackupEmailSection } from "@/components/BackupEmailSection";
+import { COLORS, FONT, Section, SegmentedControl } from "@/components/ui";
 import { getLocale, getLocaleOverride, setLocale, useT, type Locale } from "@/lib/i18n";
 
 const APP_VERSION = Constants.expoConfig?.version ?? "1.0.0";
+
+const PRIVACY_URL = "https://vizinhoalert.eu/privacy";
 
 type LangChoice = "auto" | Locale;
 
@@ -23,17 +26,6 @@ function Row({ icon: Icon, title, body }: { icon: typeof Shield; title: string; 
         <Text className="text-foreground text-sm font-medium mb-1">{title}</Text>
         <Text className="text-muted text-sm">{body}</Text>
       </View>
-    </View>
-  );
-}
-
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <View className="mb-8">
-      <Text className="text-foreground text-lg font-semibold mb-4" style={FONT.bold}>
-        {title}
-      </Text>
-      {children}
     </View>
   );
 }
@@ -118,11 +110,19 @@ export default function SettingsScreen() {
               title={t("settings.deviceId")}
               body={deviceId ? `${deviceId.substring(0, 8)}…${deviceId.substring(deviceId.length - 4)}` : "…"}
             />
-            <Row icon={Car} title={t("settings.hashedTitle")} body={t("settings.hashedBody")} />
             <Row icon={Trash2} title={t("settings.autoDeleteTitle")} body={t("settings.autoDeleteBody", { days: ALERT_EXPIRY_DAYS })} />
-            <Row icon={Info} title={t("settings.noDataTitle")} body={t("settings.noDataBody")} />
+            <Row icon={Info} title={t("settings.keepTitle")} body={t("settings.keepBody")} />
+            <Pressable
+              onPress={() => Linking.openURL(`${PRIVACY_URL}?lang=${getLocale()}`)}
+              accessibilityRole="link"
+              className="pb-5"
+            >
+              <Text className="text-info text-sm">{t("settings.policy")}</Text>
+            </Pressable>
           </View>
         </Section>
+
+        <BackupEmailSection />
 
         <Section title={t("settings.yourData")}>
           <Pressable
@@ -147,9 +147,6 @@ export default function SettingsScreen() {
             <Text className="text-muted text-sm mb-4">{t("settings.aboutBody")}</Text>
             <View className="border-t border-border pt-4">
               <Text className="text-muted text-xs text-center" style={FONT.mono}>
-                {t("settings.footer")}
-              </Text>
-              <Text className="text-muted text-xs text-center mt-1" style={FONT.mono}>
                 {t("settings.version", { v: APP_VERSION })}
               </Text>
             </View>

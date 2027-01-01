@@ -1,10 +1,10 @@
 # VizinhoAlert — Privacy-First Neighborhood Alert System 🚨
 
-VizinhoAlert lets neighbours warn a car owner about their vehicle (lights left on, window open, alarm going off, towing risk...) by scanning the QR sticker on the car. The owner gets a push notification; nobody shares a name, phone number or plate.
+VizinhoAlert lets neighbours warn a car owner about their vehicle (lights left on, window open, alarm going off, towing risk...) by scanning the QR sticker on the car. The owner gets a push notification; nobody shares a name or phone number, and we never ask for the plate.
 
 How it works:
 
-1. The owner registers a plate in the app (only a one-way hash is stored) and prints the QR sticker from **My Vehicles → QR → Share or print sticker**.
+1. The owner adds the car in the app and prints the QR sticker from **My Vehicles → QR → Share or print sticker**, or activates a pre-printed sticker with the code that came with it (**Have a code?**). The same box takes a recovery code (new phone) or a code from another driver who shares the car.
 2. A neighbour scans the sticker with **Scan QR** and picks one of the predefined alerts (no free text, so it can't be used to harass).
 3. The owner is notified, and can mark the alert **On my way**, **Sorted**, or **Report** it if it was false or abusive. Senders who keep getting reported are blocked for a week.
 4. The sender sees the answer: in the app's **Sent** tab (plus a notification), or live on the web page.
@@ -75,9 +75,9 @@ npx expo start --dev-client
 
 ## 🔐 Privacy & Security
 
-- **No personal data collection**: Device IDs are generated locally using `expo-crypto`
-- **License plates are hashed**: Raw plates never stored (SHA-256 with pepper)
-- **Location used only for alerts**: the sender's approximate position is kept with the alert and deleted with it after 30 days
+- **Little personal data**: no name, phone number or number plate. Phones get a random ID, generated with `expo-crypto`. An email is optional and only used when a notification can't be sent
+- **Privacy policy**: [vizinhoalert.eu/privacy](https://vizinhoalert.eu/privacy), kept in `backend/app/web/privacy.py`. Update it whenever the data we keep changes
+- **Location used only for alerts**: the sender's position, rounded to about 100 m, is kept with the alert and deleted with it after 30 days
 - **Delete my data**: Settings → Delete all my data removes the phone's ID, vehicles and alerts from the server
 - **HTTPS required**: All API calls use secure connections
 

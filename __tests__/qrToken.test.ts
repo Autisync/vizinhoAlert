@@ -1,5 +1,4 @@
 import { extractQrToken } from "@/lib/qrToken";
-import { detectPlateCountry, getLicensePlateError } from "@/lib/licensePlate";
 
 const TOKEN = "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-abcd"; // 42 url-safe chars
 
@@ -23,17 +22,5 @@ describe("extractQrToken", () => {
     expect(extractQrToken(`http://vizinhoalert.eu/vehicle/${TOKEN}`)).toBeNull();
     expect(extractQrToken("WIFI:S:home;T:WPA;P:secret;;")).toBeNull();
     expect(extractQrToken("https://vizinhoalert.eu/vehicle/short")).toBeNull();
-  });
-});
-
-describe("license plates", () => {
-  it("matches the API's country order", () => {
-    expect(detectPlateCountry("12-AA-34")?.countryCode).toBe("PT");
-    expect(detectPlateCountry("AB12CDE")?.countryCode).toBe("GB");
-    expect(detectPlateCountry("12D12345")?.countryCode).toBe("IE");
-  });
-
-  it("rejects words that only looked like Polish plates", () => {
-    expect(getLicensePlateError("INVALID")).not.toBeNull();
   });
 });
