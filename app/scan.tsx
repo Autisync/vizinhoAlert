@@ -10,6 +10,7 @@ import { X, Camera } from "lucide-react-native";
 
 import { AlertType } from "@/lib/constants/alertTypes";
 import { createAlert } from "@/lib/api";
+import type { AlertDelivery } from "@/types/alerts";
 import { extractQrToken } from "@/lib/qrToken";
 import { AlertTypeSelectorModal } from "@/components/AlertTypeSelectorModal";
 import { BroadcastSuccessModal } from "@/components/BroadcastSuccessModal";
@@ -45,6 +46,7 @@ export default function ScanScreen() {
   const [pickerVisible, setPickerVisible] = useState(false);
   const [successVisible, setSuccessVisible] = useState(false);
   const [sentType, setSentType] = useState<AlertType | null>(null);
+  const [delivery, setDelivery] = useState<AlertDelivery>("pending");
   const [sending, setSending] = useState(false);
   const [shareLocation, setShareLocation] = useState(false);
 
@@ -95,8 +97,11 @@ export default function ScanScreen() {
     setSending(true);
     try {
       const where = shareLocation ? await approximatePosition() : null;
-      await createAlert(scannedToken, type, where?.latitude, where?.longitude);
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      const alert = await createAlert(scannedToken, type, where?.latitude, where?.longitude);
+      Haptics.notificationAsync(
+        alert.delivery === "failed" ? Haptics.NotificationFeedbackType.Warning : Haptics.NotificationFeedbackType.Success
+      ).catch(() => {});
+      setDelivery(alert.delivery ?? "pending");
       setSentType(type);
       setPickerVisible(false);
       setSuccessVisible(true);
@@ -200,7 +205,7 @@ export default function ScanScreen() {
         onShareLocationChange={changeShareLocation}
         sending={sending}
       />
-      <BroadcastSuccessModal visible={successVisible} onClose={closeSuccess} alertType={sentType} />
+      <BroadcastSuccessModal visible={successVisible} onClose={closeSuccess} alertType={sentType} delivery={delivery} />
     </View>
   );
 }

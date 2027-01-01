@@ -2,6 +2,7 @@
 Creating alerts and telling people about them, shared by the app API and the web
 scan page so both follow the same anti-abuse rules.
 """
+import asyncio
 import logging
 import secrets
 import uuid
@@ -117,10 +118,7 @@ async def create_alert(
 
 
 async def notify_owner(session_maker, alert_id: uuid.UUID) -> None:
-    """
-    Background task: push the new alert to the owner. Runs after the response is
-    sent, so the sender never waits on Expo.
-    """
+    """Push the new alert to the owner and record whether it could be sent."""
     try:
         async with session_maker() as db:
             alert = await db.get(Alert, alert_id)
@@ -134,6 +132,22 @@ async def notify_owner(session_maker, alert_id: uuid.UUID) -> None:
             await db.commit()
     except Exception:
         log.exception("owner push failed for alert %s", alert_id)
+
+
+# How long a sender waits to learn whether the push went out. Slower than this and the
+# answer is "pending"; the push still finishes and the sender's screen picks it up later.
+NOTIFY_WAIT_SECONDS = 4.0
+_running: set = set()  # keeps unfinished pushes from being garbage collected
+
+
+async def notify_owner_and_wait(db: AsyncSession, session_maker, alert: Alert) -> None:
+    """Push to the owner, then refresh `alert` so `alert.delivery` tells the sender the truth."""
+    task = asyncio.create_task(notify_owner(session_maker, alert.id))
+    _running.add(task)
+    task.add_done_callback(_running.discard)
+    await db.commit()  # hand the connection back to the pool while waiting
+    await asyncio.wait({task}, timeout=NOTIFY_WAIT_SECONDS)
+    await db.refresh(alert)
 
 
 async def notify_sender(session_maker, alert_id: uuid.UUID) -> None:

@@ -15,6 +15,9 @@ export const ALERT_TYPES_CONFIG = _CONFIGS;
 
 export type AlertStatus = "active" | "acknowledged" | "resolved" | "expired" | "flagged";
 
+/** Could a push be sent to the owner's phone? Missing from API versions before migration 003. */
+export type AlertDelivery = "pending" | "sent" | "failed";
+
 export type AlertReportReason = "false_alert" | "harassment" | "spam";
 
 // Alert from backend API
@@ -27,6 +30,7 @@ export interface Alert {
   created_at: string;
   expires_at: string;
   notification_sent_at: string | null;
+  delivery?: AlertDelivery;
   acknowledged_at: string | null;
   resolved_at: string | null;
   is_flagged: boolean;
@@ -41,6 +45,7 @@ export interface SentAlert {
   acknowledged_at: string | null;
   resolved_at: string | null;
   vehicle_nickname: string | null;
+  delivery?: AlertDelivery;
 }
 
 // Vehicle from backend API
@@ -50,6 +55,7 @@ export interface Vehicle {
   nickname: string | null;
   driver_note?: string | null;
   is_active: boolean;
+  has_recovery_code?: boolean;
   created_at: string;
   // Auto-detected country from plate format
   country_code?: string | null;

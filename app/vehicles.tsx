@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -11,15 +11,25 @@ import {
   KeyboardAvoidingView,
   Platform,
   Alert as RNAlert,
+  Share,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect } from "expo-router";
-import { Car, Pencil, Plus, QrCode, Trash2, X } from "lucide-react-native";
+import { Car, KeyRound, Pencil, Plus, QrCode, Trash2, X } from "lucide-react-native";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
 
 import { Vehicle, VehicleQR } from "@/types/alerts";
-import { deleteVehicle, fetchMyVehicles, fetchVehicleQR, registerVehicle, updateVehicle } from "@/lib/api";
+import {
+  createRecoveryCode,
+  deleteVehicle,
+  fetchMyVehicles,
+  fetchVehicleQR,
+  recoverVehicle,
+  registerVehicle,
+  updateVehicle,
+} from "@/lib/api";
+import { formatRecoveryCode, isCompleteRecoveryCode } from "@/lib/recoveryCode";
 import { isValidLicensePlate, normalizeLicensePlate } from "@/lib/licensePlate";
 import { formatDate } from "@/lib/format";
 import { Banner, Button, COLORS, EmptyState, FONT, SkeletonList } from "@/components/ui";
@@ -84,6 +94,14 @@ function Sheet({ visible, title, onClose, children }: { visible: boolean; title:
   );
 }
 
+function RecoverLink({ label, onPress }: { label: string; onPress: () => void }) {
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" className="py-4 items-center">
+      <Text className="text-info text-sm text-center">{label}</Text>
+    </Pressable>
+  );
+}
+
 export default function VehiclesScreen() {
   const t = useT();
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
@@ -104,6 +122,17 @@ export default function VehiclesScreen() {
   const [editNickname, setEditNickname] = useState("");
   const [editNote, setEditNote] = useState("");
   const [saving, setSaving] = useState(false);
+
+  // Recovery code: shown once after it is made
+  const [recovery, setRecovery] = useState<{ vehicle: Vehicle; code: string; thenQr: boolean } | null>(null);
+  const [recoveryBusyId, setRecoveryBusyId] = useState<string | null>(null);
+
+  // Move a vehicle here from another phone
+  const [recoverVisible, setRecoverVisible] = useState(false);
+  const [recoverTaken, setRecoverTaken] = useState(false);
+  const [recoverCode, setRecoverCode] = useState("");
+  const [recoverErr, setRecoverErr] = useState<string | null>(null);
+  const [recovering, setRecovering] = useState(false);
 
   // QR
   const [qr, setQr] = useState<VehicleQR | null>(null);
@@ -161,14 +190,89 @@ export default function VehiclesScreen() {
       const created = await registerVehicle(normalizeLicensePlate(plate), nickname.trim() || undefined);
       const withNote = note.trim() ? await updateVehicle(created.id, { driver_note: note.trim() }) : created;
       setVehicles((prev) => [...prev, withNote]);
+      await makeRecoveryCode(withNote, true);
       closeAdd();
-      openQr(withNote);
     } catch (error: any) {
       const message: string = error?.message ?? "";
       if (message.includes("Invalid license plate")) setPlateErr(t("vehicles.plateInvalid"));
+      else if (message === "This vehicle is already registered") openRecover(true);
       else RNAlert.alert(t("vehicles.registerFailed"), message || t("common.tryAgain"));
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const makeRecoveryCode = async (v: Vehicle, thenQr = false) => {
+    setRecoveryBusyId(v.id);
+    try {
+      const code = await createRecoveryCode(v.id);
+      setVehicles((prev) => prev.map((x) => (x.id === v.id ? { ...x, has_recovery_code: true } : x)));
+      setRecovery({ vehicle: v, code, thenQr });
+    } catch (error: any) {
+      // A new vehicle still gets its sticker; its card keeps asking to save a code.
+      if (thenQr) openQr(v);
+      else RNAlert.alert(t("vehicles.recoveryFailed"), error?.message ?? t("common.tryAgain"));
+    } finally {
+      setRecoveryBusyId(null);
+    }
+  };
+
+  const onRecoveryPress = (v: Vehicle) => {
+    if (!v.has_recovery_code) {
+      makeRecoveryCode(v);
+      return;
+    }
+    RNAlert.alert(t("vehicles.recoveryReplaceTitle"), t("vehicles.recoveryReplaceBody"), [
+      { text: t("common.cancel"), style: "cancel" },
+      { text: t("vehicles.recoveryNew"), onPress: () => makeRecoveryCode(v) },
+    ]);
+  };
+
+  const shareRecovery = () => {
+    if (!recovery) return;
+    const name = recovery.vehicle.nickname || t("common.vehicle");
+    Share.share({ message: t("vehicles.recoveryShareText", { name, code: recovery.code }) }).catch(() => {});
+  };
+
+  const closeRecovery = () => {
+    const done = recovery;
+    setRecovery(null);
+    if (done?.thenQr) openQr(done.vehicle);
+  };
+
+  // Keeps the plate already typed in the add form.
+  const openRecover = (taken: boolean) => {
+    setAddVisible(false);
+    setRecoverTaken(taken);
+    setRecoverVisible(true);
+  };
+
+  const closeRecover = () => {
+    setRecoverVisible(false);
+    setRecoverCode("");
+    setRecoverErr(null);
+    closeAdd();
+  };
+
+  const recover = async () => {
+    const err = plateError(plate);
+    if (err) {
+      setPlateErr(err);
+      return;
+    }
+    setRecovering(true);
+    try {
+      const moved = await recoverVehicle(normalizeLicensePlate(plate), recoverCode);
+      if (!moved) {
+        setRecoverErr(t("vehicles.recoverMismatch"));
+        return;
+      }
+      setVehicles((prev) => [...prev.filter((v) => v.id !== moved.id), moved]);
+      closeRecover();
+    } catch (error: any) {
+      RNAlert.alert(t("vehicles.recoverFailed"), error?.message ?? t("common.tryAgain"));
+    } finally {
+      setRecovering(false);
     }
   };
 
@@ -246,6 +350,18 @@ export default function VehiclesScreen() {
     ]);
   };
 
+  // Add, move and recovery code share one sheet: iOS can drop a modal that opens while
+  // another is still closing. The last step stays drawn while the sheet slides away.
+  const step = recovery ? "code" : recoverVisible ? "recover" : addVisible ? "add" : null;
+  const lastStep = useRef<"add" | "recover" | "code">("add");
+  if (step) lastStep.current = step;
+  const shownStep = step ?? lastStep.current;
+  const sheet = {
+    add: { title: t("vehicles.addTitle"), close: closeAdd },
+    recover: { title: t("vehicles.recoverTitle"), close: closeRecover },
+    code: { title: t("vehicles.recoveryTitle"), close: closeRecovery },
+  }[shownStep];
+
   const renderVehicle = ({ item: v }: { item: Vehicle }) => (
     <View className="bg-card border border-border rounded-xl p-4 mb-4">
       <View className="flex-row items-center">
@@ -282,6 +398,17 @@ export default function VehiclesScreen() {
           <Trash2 size={18} color={COLORS.urgent} />
         </Pressable>
       </View>
+      <View className="mt-3">
+        {v.has_recovery_code ? null : <Text className="text-warning text-xs mb-2">{t("vehicles.recoveryWarning")}</Text>}
+        <Button
+          label={t(v.has_recovery_code ? "vehicles.recoveryNew" : "vehicles.recoverySave")}
+          icon={KeyRound}
+          compact
+          variant="secondary"
+          busy={recoveryBusyId === v.id}
+          onPress={() => onRecoveryPress(v)}
+        />
+      </View>
     </View>
   );
 
@@ -301,12 +428,15 @@ export default function VehiclesScreen() {
         }
         ListEmptyComponent={
           loading || loadError ? null : (
-            <EmptyState
-              icon={Car}
-              title={t("vehicles.emptyTitle")}
-              body={t("vehicles.emptyBody")}
-              action={{ label: t("vehicles.add"), onPress: () => setAddVisible(true) }}
-            />
+            <View>
+              <EmptyState
+                icon={Car}
+                title={t("vehicles.emptyTitle")}
+                body={t("vehicles.emptyBody")}
+                action={{ label: t("vehicles.add"), onPress: () => setAddVisible(true) }}
+              />
+              <RecoverLink label={t("vehicles.recoverLink")} onPress={() => openRecover(false)} />
+            </View>
           )
         }
       />
@@ -317,39 +447,95 @@ export default function VehiclesScreen() {
         </View>
       ) : null}
 
-      <Sheet visible={addVisible} title={t("vehicles.addTitle")} onClose={closeAdd}>
-        <Field
-          label={t("vehicles.plate")}
-          value={plate}
-          onChangeText={onPlateChange}
-          placeholder="AA-12-BB"
-          autoCapitalize="characters"
-          autoCorrect={false}
-          maxLength={14}
-          error={plateErr}
-          help={t("vehicles.plateHelp")}
-        />
-        <Field
-          label={t("vehicles.nickname")}
-          value={nickname}
-          onChangeText={setNickname}
-          placeholder={t("vehicles.nicknamePlaceholder")}
-          maxLength={50}
-        />
-        <Field
-          label={t("vehicles.note")}
-          value={note}
-          onChangeText={setNote}
-          placeholder={t("vehicles.notePlaceholder")}
-          maxLength={80}
-          help={t("vehicles.noteHelp")}
-        />
-        <Button
-          label={submitting ? t("vehicles.registering") : t("vehicles.register")}
-          onPress={add}
-          busy={submitting}
-          disabled={!plate.trim() || !!plateErr}
-        />
+      <Sheet visible={step !== null} title={sheet.title} onClose={sheet.close}>
+        {shownStep === "add" ? (
+          <>
+            <Field
+              label={t("vehicles.plate")}
+              value={plate}
+              onChangeText={onPlateChange}
+              placeholder="AA-12-BB"
+              autoCapitalize="characters"
+              autoCorrect={false}
+              maxLength={14}
+              error={plateErr}
+              help={t("vehicles.plateHelp")}
+            />
+            <Field
+              label={t("vehicles.nickname")}
+              value={nickname}
+              onChangeText={setNickname}
+              placeholder={t("vehicles.nicknamePlaceholder")}
+              maxLength={50}
+            />
+            <Field
+              label={t("vehicles.note")}
+              value={note}
+              onChangeText={setNote}
+              placeholder={t("vehicles.notePlaceholder")}
+              maxLength={80}
+              help={t("vehicles.noteHelp")}
+            />
+            <Button
+              label={submitting ? t("vehicles.registering") : t("vehicles.register")}
+              onPress={add}
+              busy={submitting}
+              disabled={!plate.trim() || !!plateErr}
+            />
+            <RecoverLink label={t("vehicles.recoverLink")} onPress={() => openRecover(false)} />
+          </>
+        ) : null}
+        {shownStep === "recover" ? (
+          <>
+            <Text className="text-muted text-sm mb-4">
+              {t(recoverTaken ? "vehicles.recoverTaken" : "vehicles.recoverBody")}
+            </Text>
+            <Field
+              label={t("vehicles.plate")}
+              value={plate}
+              onChangeText={onPlateChange}
+              placeholder="AA-12-BB"
+              autoCapitalize="characters"
+              autoCorrect={false}
+              maxLength={14}
+              error={plateErr}
+            />
+            <Field
+              label={t("vehicles.recoveryTitle")}
+              value={recoverCode}
+              onChangeText={(text) => {
+                setRecoverCode(formatRecoveryCode(text));
+                setRecoverErr(null);
+              }}
+              placeholder="XXXX-XXXX-XXXX"
+              autoCapitalize="characters"
+              autoCorrect={false}
+              error={recoverErr}
+            />
+            <Button
+              label={t("vehicles.recoverAction")}
+              onPress={recover}
+              busy={recovering}
+              disabled={!plate.trim() || !!plateErr || !isCompleteRecoveryCode(recoverCode)}
+            />
+          </>
+        ) : null}
+        {shownStep === "code" ? (
+          <>
+            <Text className="text-muted text-sm mb-4">
+              {t("vehicles.recoveryBody", { name: recovery?.vehicle.nickname || t("common.vehicle") })}
+            </Text>
+            <View className="bg-card rounded-lg p-4 mb-4">
+              <Text selectable className="text-foreground text-xl text-center" style={FONT.mono}>
+                {recovery?.code}
+              </Text>
+            </View>
+            <View className="mb-3">
+              <Button label={t("vehicles.recoveryShare")} onPress={shareRecovery} />
+            </View>
+            <Button label={t("vehicles.recoverySaved")} variant="secondary" onPress={closeRecovery} />
+          </>
+        ) : null}
       </Sheet>
 
       <Sheet visible={!!editing} title={t("vehicles.editTitle")} onClose={() => setEditing(null)}>

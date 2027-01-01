@@ -6,7 +6,7 @@ a cookie, and all the app's anti-abuse rules apply, plus tighter limits per IP.
 import secrets
 from typing import Optional
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
@@ -117,7 +117,6 @@ async def web_alert(
     request: Request,
     token: str,
     data: WebAlertRequest,
-    background: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
 ):
     # Only same-site pages may post here (stops other sites firing alerts from a visitor's browser).
@@ -138,8 +137,11 @@ async def web_alert(
         await db.commit()  # keep the device row so its limits count next time
         response = _refused(refused.code, refused.status_code, refused.detail)
     else:
-        background.add_task(alert_service.notify_owner, async_session_maker, alert.id)
-        response = JSONResponse({"status_key": alert.status_key, "status": alert.status.value}, status_code=201)
+        await alert_service.notify_owner_and_wait(db, async_session_maker, alert)
+        response = JSONResponse(
+            {"status_key": alert.status_key, "status": alert.status.value, "delivery": alert.delivery},
+            status_code=201,
+        )
 
     if new_sid:
         response.set_cookie(
@@ -163,6 +165,7 @@ async def web_alert_status(request: Request, key: str, db: AsyncSession = Depend
     return JSONResponse(
         {
             "status": alert.status.value,
+            "delivery": alert.delivery,
             "acknowledged_at": alert.acknowledged_at.isoformat() if alert.acknowledged_at else None,
             "resolved_at": alert.resolved_at.isoformat() if alert.resolved_at else None,
         },

@@ -114,7 +114,7 @@ async def test_alert_round_trip_with_push(client, fake_expo):
     alert = r.json()
     assert alert["alert_type"] == "lights_on"
     assert alert["status"] == "active"
-    # the push goes out right after the response
+    assert alert["delivery"] == "sent"
     fetched = (await client.get(f"/alerts/{alert['id']}", headers=owner)).json()
     assert fetched["notification_sent_at"] is not None
 
@@ -195,6 +195,7 @@ async def test_dead_push_token_is_switched_off(client, fake_expo):
     alert = (await send_alert(client, neighbour, vehicle["qr_code_token"])).json()
     fetched = (await client.get(f"/alerts/{alert['id']}", headers=owner)).json()
     assert fetched["notification_sent_at"] is None
+    assert alert["delivery"] == "failed"
 
     fake_expo.sent = []
     neighbour2 = await register(client)
@@ -259,7 +260,7 @@ async def web():
 async def test_migrations_recorded():
     async with async_session_maker() as db:
         versions = set((await db.execute(text("SELECT version FROM schema_migrations"))).scalars().all())
-    assert {"001_initial_schema", "002_web_alerts_locale_notes"} <= versions
+    assert {"001_initial_schema", "002_web_alerts_locale_notes", "003_recovery_code_delivery"} <= versions
 
 
 async def test_owner_gets_push_in_their_language(client, fake_expo):
@@ -320,6 +321,7 @@ async def test_web_alert_round_trip(client, web, fake_expo):
     assert r.status_code == 201, r.text
     assert "va_sid" in r.headers.get("set-cookie", "")
     key = r.json()["status_key"]
+    assert r.json()["delivery"] == "sent"
     assert fake_expo.sent and fake_expo.sent[0][0]["to"] == "ExponentPushToken[webowner0001]"
 
     assert (await web.get(f"/vehicle/status/{key}")).json()["status"] == "active"
@@ -350,3 +352,90 @@ async def test_browser_root_gets_landing_page(web):
     r = await web.get("/", headers={"Accept": "text/html"})
     assert r.status_code == 200 and "VizinhoAlert" in r.text
     assert (await web.get("/")).json()["version"] == "1.2.0"
+
+
+async def test_sender_is_told_when_owner_cannot_be_reached(client, web, fake_expo):
+    _, vehicle = await owner_with_vehicle(client)   # no push token: notifications never set up
+    neighbour = await register(client)
+    alert = (await send_alert(client, neighbour, vehicle["qr_code_token"])).json()
+    assert alert["delivery"] == "failed" and fake_expo.sent == []
+    sent = (await client.get("/alerts/sent", headers=neighbour)).json()["alerts"]
+    assert sent[0]["delivery"] == "failed"
+
+    r = await web.post(f"/vehicle/{vehicle['qr_code_token']}/alert", json={"alert_type": "general"})
+    assert r.status_code == 201 and r.json()["delivery"] == "failed"
+    status = (await web.get(f"/vehicle/status/{r.json()['status_key']}")).json()
+    assert status["delivery"] == "failed"
+
+
+async def test_slow_push_answers_pending_then_sent(client, fake_expo, monkeypatch):
+    import asyncio
+    from app.services import alert_service
+    release = asyncio.Event()
+
+    class SlowExpo(fake_expo):
+        async def post(self, *a, **kw):
+            await release.wait()
+            return await super().post(*a, **kw)
+
+    monkeypatch.setattr(push_service, "http_client_factory", SlowExpo)
+    monkeypatch.setattr(alert_service, "NOTIFY_WAIT_SECONDS", 0.2)
+    owner, vehicle = await owner_with_vehicle(client)
+    await client.post("/push/token", json={"token": "ExponentPushToken[slowowner001]", "platform": "ios"}, headers=owner)
+    neighbour = await register(client)
+    alert = (await send_alert(client, neighbour, vehicle["qr_code_token"])).json()
+    assert alert["delivery"] == "pending"
+    tasks = list(alert_service._running)
+    release.set()
+    await asyncio.gather(*tasks)
+    sent = (await client.get("/alerts/sent", headers=neighbour)).json()["alerts"]
+    assert sent[0]["delivery"] == "sent"
+
+
+async def test_recovery_code_moves_vehicle_to_new_phone(client, fake_expo):
+    old, plate = await register(client), random_plate()
+    vehicle = (await client.post("/vehicles", json={"vehicle_id": plate, "nickname": "Clio"}, headers=old)).json()
+    assert vehicle["has_recovery_code"] is False
+    neighbour = await register(client)
+    await send_alert(client, neighbour, vehicle["qr_code_token"])
+    code = (await client.post(f"/vehicles/{vehicle['id']}/recovery-code", headers=old)).json()["recovery_code"]
+    listed = (await client.get("/vehicles", headers=old)).json()[0]
+    assert listed["has_recovery_code"] is True and "recovery_code_hash" not in listed
+
+    new = await register(client)
+    assert (await client.post("/vehicles", json={"vehicle_id": plate}, headers=new)).status_code == 409
+    body = {"vehicle_id": plate.lower(), "recovery_code": code.lower().replace("-", " ")}
+    for _ in range(2):   # retrying after a lost reply is harmless
+        r = await client.post("/vehicles/recover", json=body, headers=new)
+        assert r.status_code == 200, r.text
+    assert r.json()["qr_code_token"] == vehicle["qr_code_token"] and r.json()["nickname"] == "Clio"
+    assert (await client.get("/alerts", headers=new)).json()["total"] == 1   # history came along
+    assert (await client.get("/vehicles", headers=old)).json() == []
+    assert (await client.get("/alerts", headers=old)).json()["total"] == 0
+
+    await client.post("/push/token", json={"token": "ExponentPushToken[newphone0001]", "platform": "ios"}, headers=new)
+    another = await register(client)
+    await send_alert(client, another, vehicle["qr_code_token"])
+    assert fake_expo.sent[0][0]["to"] == "ExponentPushToken[newphone0001]"
+
+
+async def test_recovery_refuses_wrong_or_replaced_codes(client):
+    owner, plate = await register(client), random_plate()
+    vehicle = (await client.post("/vehicles", json={"vehicle_id": plate}, headers=owner)).json()
+    other = await register(client)
+
+    async def recover(code, p=plate):
+        return await client.post("/vehicles/recover", json={"vehicle_id": p, "recovery_code": code}, headers=other)
+
+    assert (await recover("AAAA-AAAA-AAAA")).status_code == 404   # no code was ever made
+    url = f"/vehicles/{vehicle['id']}/recovery-code"
+    assert (await client.post(url, headers=other)).status_code == 404   # not their vehicle
+    first = (await client.post(url, headers=owner)).json()["recovery_code"]
+    second = (await client.post(url, headers=owner)).json()["recovery_code"]
+    wrong_code, wrong_plate = await recover(first), await recover(second, random_plate())
+    assert wrong_code.status_code == wrong_plate.status_code == 404
+    assert wrong_code.json() == wrong_plate.json()
+    for _ in range(5):
+        await client.post("/vehicles", json={"vehicle_id": random_plate()}, headers=other)
+    assert (await recover(second)).status_code == 400   # five-vehicle cap still applies
+    assert len((await client.get("/vehicles", headers=owner)).json()) == 1

@@ -106,6 +106,7 @@ async def send_push_notification(
     if await send_to_device(db, owner.id, title, body, data):
         alert.notification_sent_at = utcnow()
         return True
+    alert.notification_failed_at = utcnow()
     return False
 
 

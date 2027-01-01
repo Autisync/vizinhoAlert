@@ -29,6 +29,9 @@ class Vehicle(Base):
     # Shown to anyone who scans the sticker, e.g. "Back in 10 min".
     driver_note = Column(String(80), nullable=True)
     
+    # Lets the owner move the vehicle to a new phone. NULL until they ask for a code.
+    recovery_code_hash = Column(String(64), nullable=True)
+
     # Status
     is_active = Column(Boolean, default=True)
     
@@ -44,5 +47,9 @@ class Vehicle(Base):
     device = relationship("Device", back_populates="vehicles")
     alerts = relationship("Alert", back_populates="vehicle", cascade="all, delete-orphan")
     
+    @property
+    def has_recovery_code(self) -> bool:
+        return self.recovery_code_hash is not None
+
     def __repr__(self):
         return f"<Vehicle {str(self.id)[:8]}...>"

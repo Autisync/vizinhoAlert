@@ -82,6 +82,7 @@ class Alert(Base):
     
     # Notification tracking
     notification_sent_at = Column(DateTime(timezone=True), nullable=True)
+    notification_failed_at = Column(DateTime(timezone=True), nullable=True)
     acknowledged_at = Column(DateTime(timezone=True), nullable=True)
     resolved_at = Column(DateTime(timezone=True), nullable=True)
     
@@ -103,5 +104,16 @@ class Alert(Base):
     def is_expired(self) -> bool:
         return utcnow() > self.expires_at
     
+    @property
+    def delivery(self) -> str:
+        """
+        "sent": the push service accepted the message for the owner's phone.
+        "failed": nothing could be sent (notifications off, app removed, service error).
+        "pending": not known yet.
+        """
+        if self.notification_sent_at is not None:
+            return "sent"
+        return "failed" if self.notification_failed_at is not None else "pending"
+
     def __repr__(self):
         return f"<Alert {self.alert_type.value} for vehicle {str(self.vehicle_id)[:8]}...>"

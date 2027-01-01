@@ -115,8 +115,11 @@ uvicorn app.main:app --reload
 - `GET /api/v1/vehicles/{id}/qr` - Generate QR code
 - `DELETE /api/v1/vehicles/{id}` - Delete vehicle
 
+- `POST /api/v1/vehicles/{id}/recovery-code` - Make a recovery code (shown once, replaces the earlier one; only a hash is stored)
+- `POST /api/v1/vehicles/recover` - `{"vehicle_id": "<plate>", "recovery_code": "XXXX-XXXX-XXXX"}` moves the vehicle, its sticker and its alerts to the calling phone
+
 ### Alerts
-- `POST /api/v1/alerts` - Create alert (scan QR)
+- `POST /api/v1/alerts` - Create alert (scan QR). `delivery` is `sent` (the push service accepted it), `failed` (no push could be sent) or `pending` (no answer within 4 s; `/alerts/sent` has the later result)
 - `GET /api/v1/alerts` - List alerts for my vehicles
 - `GET /api/v1/alerts/{id}` - Get alert details
 - `POST /api/v1/alerts/{id}/acknowledge` - Owner: "On my way"
@@ -132,7 +135,7 @@ uvicorn app.main:app --reload
 ### Web scan page (no app needed)
 - `GET /vehicle/{qr_token}` - The page a phone camera opens from the sticker, in Portuguese or English (`?lang=pt|en`, else the browser's language)
 - `POST /vehicle/{qr_token}/alert` - `{"alert_type": "lights_on", "latitude"?: 38.7, "longitude"?: -9.1}`; the browser gets an anonymous cookie device, so cooldowns, hourly limits and bans apply; 6 per hour per IP
-- `GET /vehicle/status/{status_key}` - What the owner answered, for the sender's page only
+- `GET /vehicle/status/{status_key}` - Whether a push could be sent (`delivery`) and what the owner answered, for the sender's page only
 - `GET /` - Landing page for browsers (JSON for API clients)
 
 ### Push Notifications

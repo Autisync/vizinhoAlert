@@ -5,7 +5,7 @@ import secrets
 import uuid
 
 from app.core.database import get_db
-from app.core.security import hash_vehicle_id, verify_token
+from app.core.security import generate_recovery_code, hash_recovery_code, hash_vehicle_id, verify_token
 from app.core.rate_limiter import limiter
 from app.api.deps import get_active_device
 from app.core.plate_validation import normalize_plate
@@ -16,6 +16,8 @@ from app.schemas.vehicle import (
     VehicleRegisterRequest,
     VehicleResponse,
     VehicleQRResponse,
+    VehicleRecoverRequest,
+    VehicleRecoveryCodeResponse,
     VehicleUpdateRequest,
 )
 from app.services.qr_service import generate_qr_code
@@ -24,6 +26,15 @@ from app.services.qr_service import generate_qr_code
 router = APIRouter()
 
 MAX_VEHICLES_PER_DEVICE = 5
+
+
+async def _check_vehicle_cap(db: AsyncSession, device_id: uuid.UUID) -> None:
+    owned = await db.scalar(select(func.count(Vehicle.id)).where(Vehicle.device_id == device_id))
+    if (owned or 0) >= MAX_VEHICLES_PER_DEVICE:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"You can register up to {MAX_VEHICLES_PER_DEVICE} vehicles",
+        )
 
 
 @router.post("", response_model=VehicleResponse, status_code=status.HTTP_201_CREATED)
@@ -63,12 +74,7 @@ async def register_vehicle(
             + (" on this phone" if existing.device_id == owner.id else ""),
         )
 
-    owned = await db.scalar(select(func.count(Vehicle.id)).where(Vehicle.device_id == owner.id))
-    if (owned or 0) >= MAX_VEHICLES_PER_DEVICE:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"You can register up to {MAX_VEHICLES_PER_DEVICE} vehicles",
-        )
+    await _check_vehicle_cap(db, owner.id)
     
     # Create vehicle - device_id is already a UUID object
     vehicle = Vehicle(
@@ -94,6 +100,61 @@ async def register_vehicle(
         country_code=country_code,
         country_name=country_name,
     )
+
+
+@router.post("/recover", response_model=VehicleResponse)
+@limiter.limit("5/minute;20/hour")
+async def recover_vehicle(
+    request: Request,
+    data: VehicleRecoverRequest,
+    owner: Device = Depends(get_active_device),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Move a vehicle to this phone with its plate and recovery code. The sticker, name,
+    note and alerts come along; the old phone stops getting its alerts. The code stays
+    valid, so a lost reply can simply be retried.
+    """
+    vehicle = (
+        await db.execute(
+            select(Vehicle).where(
+                Vehicle.vehicle_id_hash == hash_vehicle_id(data.vehicle_id),
+                Vehicle.recovery_code_hash == hash_recovery_code(data.recovery_code),
+            )
+        )
+    ).scalar_one_or_none()
+    if vehicle is None:
+        # One answer for every mismatch, so this can't be used to look up plates.
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="The plate and recovery code don't match",
+        )
+    if vehicle.device_id != owner.id:
+        await _check_vehicle_cap(db, owner.id)
+        vehicle.device_id = owner.id
+        await db.commit()
+        await db.refresh(vehicle)
+    return vehicle
+
+
+@router.post("/{vehicle_id}/recovery-code", response_model=VehicleRecoveryCodeResponse)
+@limiter.limit("10/minute")
+async def create_recovery_code(
+    request: Request,
+    vehicle_id: uuid.UUID,
+    owner: Device = Depends(get_active_device),
+    db: AsyncSession = Depends(get_db),
+):
+    """Make a new recovery code for one of this phone's vehicles. Replaces the old code."""
+    vehicle = (
+        await db.execute(select(Vehicle).where(Vehicle.id == vehicle_id, Vehicle.device_id == owner.id))
+    ).scalar_one_or_none()
+    if not vehicle:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Vehicle not found")
+    code = generate_recovery_code()
+    vehicle.recovery_code_hash = hash_recovery_code(code)
+    await db.commit()
+    return VehicleRecoveryCodeResponse(recovery_code=code)
 
 
 @router.get("", response_model=list[VehicleResponse])

@@ -61,6 +61,7 @@ label.loc{display:flex;gap:10px;align-items:center;margin:16px 2px;color:var(--m
 label.loc input{width:20px;height:20px;accent-color:var(--info)}
 .msg{border-radius:12px;padding:12px 14px;margin:14px 0;background:rgba(255,59,48,.12);border:1px solid rgba(255,59,48,.4)}
 .done{text-align:left}.done .tick{width:56px;height:56px;border-radius:50%;background:rgba(52,199,89,.15);display:grid;place-items:center;margin-bottom:12px}
+.done.failed .tick{display:none}
 .status{display:flex;gap:10px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-top:14px}
 .dot{width:10px;height:10px;border-radius:50%;background:var(--muted);flex:none}.dot.live{animation:p 1.4s infinite}
 .status.ok .dot{background:var(--ok);animation:none}
@@ -85,15 +86,22 @@ function setStatus(s){
   st.querySelector('.dot').classList.toggle('live',!final);
   return s==='resolved'||s==='flagged'||s==='expired';
 }
+function setDelivery(d,s){
+  var answered=(s==='acknowledged'||s==='resolved'),failed=(d==='failed'&&!answered);
+  done.classList.toggle('failed',failed);
+  document.getElementById('sent-title').textContent=failed?cfg.t.failed_title:cfg.t.sent_title;
+  document.getElementById('sent-lead').textContent=answered?'':(cfg.t['delivery_'+d]||cfg.t.delivery_pending);
+}
 var polls=0;
 function poll(key){
   fetch(cfg.statusUrl+key,{headers:{'Accept':'application/json'}}).then(function(r){return r.ok?r.json():null}).then(function(j){
     if(!j){return}
+    setDelivery(j.delivery,j.status);
     if(setStatus(j.status))return;
     if(++polls<180)setTimeout(function(){poll(key)},polls<12?5000:10000);
   }).catch(function(){setTimeout(function(){poll(key)},10000)});
 }
-function finished(key){form.hidden=true;done.hidden=false;window.scrollTo(0,0);poll(key)}
+function finished(key,delivery){form.hidden=true;done.hidden=false;setDelivery(delivery);window.scrollTo(0,0);poll(key)}
 try{var saved=JSON.parse(localStorage.getItem(KEY)||'null');if(saved&&Date.now()-saved.at<3*3600e3){finished(saved.key)}}catch(e){}
 function send(type,coords){
   var body={alert_type:type};if(coords){body.latitude=coords.latitude;body.longitude=coords.longitude}
@@ -101,7 +109,7 @@ function send(type,coords){
   .then(function(r){return r.json().then(function(j){return{ok:r.ok,status:r.status,j:j}})})
   .then(function(res){
     lock(false);
-    if(res.ok){try{localStorage.setItem(KEY,JSON.stringify({key:res.j.status_key,at:Date.now()}))}catch(e){}finished(res.j.status_key);return}
+    if(res.ok){try{localStorage.setItem(KEY,JSON.stringify({key:res.j.status_key,at:Date.now()}))}catch(e){}finished(res.j.status_key,res.j.delivery);return}
     var code=res.j&&res.j.code;show(cfg.t['err_'+code]||(res.status===429?cfg.t.err_rate:cfg.t.err_generic));
   }).catch(function(){lock(false);show(cfg.t.err_generic)});
 }
@@ -151,6 +159,7 @@ def vehicle_page(locale: str, token: str, nickname: Optional[str], driver_note: 
         "statusUrl": "/vehicle/status/",
         "t": {k: t[k] for k in (
             "waiting", "acknowledged", "resolved", "flagged", "expired",
+            "sent_title", "failed_title", "delivery_pending", "delivery_sent", "delivery_failed",
             "err_cooldown", "err_hourly_limit", "err_blocked", "err_rate", "err_generic",
         )},
     }
@@ -163,7 +172,7 @@ def vehicle_page(locale: str, token: str, nickname: Optional[str], driver_note: 
         '<div class="msg" id="msg" role="alert" hidden></div></div>'
         '<section class="done" id="done" hidden><div class="tick"><svg viewBox="0 0 24 24" width="30" height="30" '
         'fill="none" stroke="#34c759" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
-        f'<path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div><h1>{_e(t["sent_title"])}</h1><p class="lead">{_e(t["sent_lead"])}</p>'
+        f'<path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div><h1 id="sent-title">{_e(t["sent_title"])}</h1><p class="lead" id="sent-lead">{_e(t["delivery_pending"])}</p>'
         f'<div class="status" id="st" aria-live="polite"><span class="dot live"></span><span id="st-text">{_e(t["waiting"])}</span></div></section>'
         f'<script type="application/json" id="cfg">{cfg_json}</script><script nonce="{nonce}">{SCRIPT}</script>'
     )

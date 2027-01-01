@@ -311,6 +311,28 @@ export async function registerVehicle(
   return response.json();
 }
 
+/** Make a new recovery code (replaces any earlier one). The API only returns it here. */
+export async function createRecoveryCode(vehicleId: string): Promise<string> {
+  const response = await authFetch(`/vehicles/${vehicleId}/recovery-code`, { method: "POST" });
+  if (!response.ok) {
+    throw new Error(await readError(response, "Couldn't create a recovery code"));
+  }
+  return (await response.json()).recovery_code;
+}
+
+/** Move a vehicle registered on another phone to this one. Null: plate and code don't match. */
+export async function recoverVehicle(plate: string, recoveryCode: string): Promise<Vehicle | null> {
+  const response = await authFetch("/vehicles/recover", {
+    method: "POST",
+    body: JSON.stringify({ vehicle_id: plate, recovery_code: recoveryCode }),
+  });
+  if (response.status === 404) return null;
+  if (!response.ok) {
+    throw new Error(await readError(response, "Couldn't move the vehicle"));
+  }
+  return response.json();
+}
+
 export async function updateVehicle(
   vehicleId: string,
   changes: { nickname?: string; driver_note?: string }

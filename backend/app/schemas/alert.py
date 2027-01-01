@@ -1,11 +1,14 @@
 import enum
 from datetime import datetime
-from typing import List, Optional
+from typing import List, Literal, Optional
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator
 
 from app.models.alert import AlertStatus, AlertType
+
+# Did the owner's phone get a push? See Alert.delivery.
+AlertDelivery = Literal["pending", "sent", "failed"]
 
 
 class AlertCreateRequest(BaseModel):
@@ -47,6 +50,7 @@ class AlertResponse(BaseModel):
     created_at: datetime
     expires_at: datetime
     notification_sent_at: Optional[datetime] = None
+    delivery: AlertDelivery = "pending"
     acknowledged_at: Optional[datetime] = None
     resolved_at: Optional[datetime] = None
     is_flagged: bool = False
@@ -72,6 +76,7 @@ class SentAlert(BaseModel):
     acknowledged_at: Optional[datetime] = None
     resolved_at: Optional[datetime] = None
     vehicle_nickname: Optional[str] = None
+    delivery: AlertDelivery = "pending"
 
     @field_serializer("id")
     def serialize_id(self, id: UUID) -> str:

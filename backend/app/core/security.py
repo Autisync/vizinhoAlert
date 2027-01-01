@@ -33,6 +33,22 @@ def hash_device_id(device_id: str) -> str:
     return hashlib.sha256(f"{settings.DEVICE_HASH_PEPPER}{device_id}".encode()).hexdigest()
 
 
+# No 0/O, 1/I/L: the code is meant to be written down and typed back.
+RECOVERY_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
+
+
+def generate_recovery_code() -> str:
+    """12 random characters (about 59 bits), shown as XXXX-XXXX-XXXX."""
+    raw = "".join(secrets.choice(RECOVERY_ALPHABET) for _ in range(12))
+    return "-".join((raw[:4], raw[4:8], raw[8:]))
+
+
+def hash_recovery_code(code: str) -> str:
+    """Case, spaces and dashes don't matter when the code is typed back."""
+    normalized = "".join(c for c in code.upper() if c.isalnum())
+    return hashlib.sha256(f"{settings.VEHICLE_HASH_PEPPER}recovery:{normalized}".encode()).hexdigest()
+
+
 def generate_anonymous_token() -> str:
     """Generate a random anonymous token for device"""
     return secrets.token_urlsafe(32)

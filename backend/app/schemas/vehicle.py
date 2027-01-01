@@ -50,6 +50,7 @@ class VehicleResponse(BaseModel):
     nickname: Optional[str]
     driver_note: Optional[str] = None
     is_active: bool
+    has_recovery_code: bool = False
     created_at: datetime
     
     # Auto-detected country from plate format
@@ -61,6 +62,17 @@ class VehicleResponse(BaseModel):
     @field_serializer('id')
     def serialize_id(self, id: UUID) -> str:
         return str(id)
+
+
+class VehicleRecoverRequest(BaseModel):
+    """Move a vehicle to this phone with the plate and its recovery code"""
+    vehicle_id: str = Field(..., min_length=4, max_length=20)
+    recovery_code: str = Field(..., min_length=8, max_length=32)
+
+
+class VehicleRecoveryCodeResponse(BaseModel):
+    """Shown once: only a hash of the code is stored."""
+    recovery_code: str
 
 
 class VehicleUpdateRequest(BaseModel):

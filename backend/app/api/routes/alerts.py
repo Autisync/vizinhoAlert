@@ -30,14 +30,13 @@ router = APIRouter()
 async def create_alert(
     request: Request,
     data: AlertCreateRequest,
-    background: BackgroundTasks,
     sender: Device = Depends(get_active_device),
     db: AsyncSession = Depends(get_db),
 ):
     """
     Alert a vehicle's owner after scanning its QR sticker.
     Only predefined alert types: no free text, so the channel can't be used for abuse.
-    The push to the owner is sent right after the response.
+    `delivery` in the answer says whether a push could be sent to the owner.
     """
     vehicle = await alert_service.find_vehicle(db, data.vehicle_qr_token)
     if not vehicle:
@@ -45,7 +44,7 @@ async def create_alert(
     alert = await alert_service.create_alert(
         db, sender, vehicle, data.alert_type, data.latitude, data.longitude
     )
-    background.add_task(alert_service.notify_owner, async_session_maker, alert.id)
+    await alert_service.notify_owner_and_wait(db, async_session_maker, alert)
     return alert
 
 
@@ -101,6 +100,7 @@ async def list_sent_alerts(
                 "acknowledged_at": a.acknowledged_at,
                 "resolved_at": a.resolved_at,
                 "vehicle_nickname": nickname,
+                "delivery": a.delivery,
             }
             for a, nickname in rows
         ]
