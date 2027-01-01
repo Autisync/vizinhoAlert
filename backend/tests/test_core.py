@@ -4,7 +4,7 @@ import pytest
 
 from app.core import rate_limiter
 from app.core.config import DEFAULT_JWT_SECRET, Settings
-from app.core.security import create_access_token, hash_vehicle_id
+from app.core.security import create_access_token, generate_code, hash_code
 
 
 def make_request(peer: str, headers: dict | None = None):
@@ -31,8 +31,10 @@ def test_production_refuses_example_jwt_secret():
     Settings(APP_ENV="development").check_production_safety()
 
 
-def test_vehicle_hash_ignores_formatting():
-    assert hash_vehicle_id("ab-12 cde") == hash_vehicle_id("AB12CDE")
+def test_code_hash_ignores_formatting():
+    code = generate_code()
+    assert hash_code(code.lower().replace("-", " ")) == hash_code(code)
+    assert hash_code(code) != hash_code(generate_code())
 
 
 def test_token_round_trip():

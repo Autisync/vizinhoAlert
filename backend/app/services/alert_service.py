@@ -10,15 +10,19 @@ from datetime import timedelta
 from typing import Optional
 
 from fastapi import HTTPException, status
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.clock import utcnow
 from app.core.config import settings
+from app.core.i18n import alert_email
 from app.models.alert import Alert, AlertStatus, AlertType
 from app.models.device import Device
 from app.models.vehicle import Vehicle
+from app.models.vehicle_member import VehicleMember
+from app.services.email_service import send_email
 from app.services.push_service import send_push_notification, send_status_update
+from app.services.vehicle_access import can_access
 
 
 log = logging.getLogger("vizinhoalert.alerts")
@@ -69,7 +73,8 @@ async def create_alert(
     """Apply the limits, store the alert and commit. The push goes out separately."""
     check_not_banned(sender)
 
-    if vehicle.device_id == sender.id:
+    is_mine = await db.scalar(select(Vehicle.id).where(Vehicle.id == vehicle.id, can_access(sender.id)))
+    if is_mine:
         raise AlertRefused(status.HTTP_400_BAD_REQUEST, "own_vehicle", "Cannot create alert for your own vehicle")
 
     now = utcnow()
@@ -118,17 +123,37 @@ async def create_alert(
 
 
 async def notify_owner(session_maker, alert_id: uuid.UUID) -> None:
-    """Push the new alert to the owner and record whether it could be sent."""
+    """
+    Push the new alert to everyone who drives the vehicle; if no push can be sent, email
+    the ones who gave an address. Records how, or that, nobody could be reached.
+    """
     try:
         async with session_maker() as db:
             alert = await db.get(Alert, alert_id)
             if alert is None:
                 return
             vehicle = await db.get(Vehicle, alert.vehicle_id)
-            owner = await db.get(Device, vehicle.device_id) if vehicle else None
-            if owner is None:
+            if vehicle is None:
                 return
-            await send_push_notification(db, owner, alert, vehicle.nickname)
+            members = select(VehicleMember.device_id).where(VehicleMember.vehicle_id == vehicle.id)
+            drivers = (
+                await db.execute(select(Device).where(or_(Device.id == vehicle.device_id, Device.id.in_(members))))
+            ).scalars().all()
+            channel = None
+            for driver in drivers:
+                if await send_push_notification(db, driver, alert, vehicle.nickname):
+                    channel = "push"
+            if channel is None:
+                for driver in drivers:
+                    if driver.email and await send_email(
+                        driver.email, *alert_email(driver.locale, alert.alert_type.value, vehicle.nickname)
+                    ):
+                        channel = "email"
+            if channel:
+                alert.notification_sent_at = utcnow()
+                alert.notification_channel = channel
+            else:
+                alert.notification_failed_at = utcnow()
             await db.commit()
     except Exception:
         log.exception("owner push failed for alert %s", alert_id)

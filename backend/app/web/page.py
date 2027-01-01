@@ -7,6 +7,7 @@ import json
 from typing import Optional
 
 from app.core.i18n import ALERT_LABELS, WEB
+from app.web.privacy import privacy_body
 
 ALERT_ORDER = [
     "lights_on", "window_open", "alarm_triggered", "towing_risk",
@@ -68,6 +69,7 @@ label.loc input{width:20px;height:20px;accent-color:var(--info)}
 @keyframes p{50%{opacity:.25}}@media (prefers-reduced-motion:reduce){.dot.live{animation:none}}
 footer{margin-top:28px;color:var(--muted);font-size:13px;display:grid;gap:8px}
 footer a{color:var(--info)}
+h2{font-size:18px;margin:24px 0 8px}ul{padding-left:20px;margin:0}ul li{margin:6px 0}
 ol.steps{padding-left:20px;color:var(--fg)}ol.steps li{margin:6px 0}
 [hidden]{display:none!important}
 """
@@ -89,7 +91,7 @@ function setStatus(s){
 function setDelivery(d,s){
   var answered=(s==='acknowledged'||s==='resolved'||s==='flagged'),failed=(d==='failed'&&!answered);
   done.classList.toggle('failed',failed);
-  document.getElementById('sent-title').textContent=failed?cfg.t.failed_title:(d==='sent'||answered?cfg.t.sent_title:cfg.t.pending_title);
+  document.getElementById('sent-title').textContent=failed?cfg.t.failed_title:(d==='sent'||d==='emailed'||answered?cfg.t.sent_title:cfg.t.pending_title);
   document.getElementById('sent-lead').textContent=answered?'':(cfg.t['delivery_'+d]||cfg.t.delivery_pending);
 }
 var polls=0;
@@ -106,12 +108,12 @@ function remember(key,d,s){try{localStorage.setItem(KEY,JSON.stringify({key:key,
 function finished(key,delivery,status){form.hidden=true;done.hidden=false;setDelivery(delivery,status);if(status)setStatus(status);window.scrollTo(0,0);poll(key)}
 try{var saved=JSON.parse(localStorage.getItem(KEY)||'null');if(saved&&Date.now()-saved.at<3*3600e3){savedAt=saved.at;finished(saved.key,saved.delivery,saved.status)}}catch(e){}
 function send(type,coords){
-  var body={alert_type:type};if(coords){body.latitude=coords.latitude;body.longitude=coords.longitude}
+  var body={alert_type:type};if(coords){body.latitude=+coords.latitude.toFixed(3);body.longitude=+coords.longitude.toFixed(3)}
   fetch(cfg.alertUrl,{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},credentials:'same-origin',body:JSON.stringify(body)})
   .then(function(r){return r.json().then(function(j){return{ok:r.ok,status:r.status,j:j}})})
   .then(function(res){
     lock(false);
-    if(res.ok){savedAt=Date.now();remember(res.j.status_key,res.j.delivery,res.j.status);finished(res.j.status_key,res.j.delivery);return}
+    if(res.ok){savedAt=Date.now();remember(res.j.status_key,res.j.delivery,res.j.status);finished(res.j.status_key,res.j.delivery,res.j.status);return}
     var code=res.j&&res.j.code;show(cfg.t['err_'+code]||(res.status===429?cfg.t.err_rate:cfg.t.err_generic));
   }).catch(function(){lock(false);show(cfg.t.err_generic)});
 }
@@ -140,7 +142,8 @@ def _shell(t: dict, title: str, body: str, nonce: str, switch_href: str) -> str:
         f'<header>{LOGO}<span class="brand">VizinhoAlert</span>'
         f'<a class="lang" href="{_e(switch_href)}">{_e(t["switch"])}</a></header>'
         f'{body}'
-        f'<footer><span>{_e(t["footer"])}</span><a href="/">{_e(t["get_sticker"])}</a></footer>'
+        f'<footer><span>{_e(t["footer"])}</span><a href="/">{_e(t["get_sticker"])}</a>'
+        f'<a href="/privacy?lang={"pt" if t["lang"].startswith("pt") else "en"}">{_e(t["privacy"])}</a></footer>'
         '</main></body></html>'
     )
 
@@ -161,7 +164,8 @@ def vehicle_page(locale: str, token: str, nickname: Optional[str], driver_note: 
         "statusUrl": "/vehicle/status/",
         "t": {k: t[k] for k in (
             "waiting", "acknowledged", "resolved", "flagged", "expired",
-            "sent_title", "pending_title", "failed_title", "delivery_pending", "delivery_sent", "delivery_failed",
+            "sent_title", "pending_title", "failed_title", "delivery_pending", "delivery_sent", "delivery_emailed",
+            "delivery_failed",
             "err_cooldown", "err_hourly_limit", "err_blocked", "err_rate", "err_generic",
         )},
     }
@@ -185,6 +189,19 @@ def not_found_page(locale: str, nonce: str, switch_href: str) -> str:
     t = WEB[locale]
     body = f'<h1>{_e(t["not_found_title"])}</h1><p class="lead">{_e(t["not_found_lead"])}</p>'
     return _shell(t, t["not_found_title"], body, nonce, switch_href)
+
+
+def inactive_page(locale: str, nonce: str, switch_href: str) -> str:
+    """A pre-printed sticker nobody has activated yet."""
+    t = WEB[locale]
+    body = f'<h1>{_e(t["inactive_title"])}</h1><p class="lead">{_e(t["inactive_lead"])}</p>'
+    return _shell(t, t["inactive_title"], body, nonce, switch_href)
+
+
+def privacy_page(locale: str, nonce: str) -> str:
+    t = WEB[locale]
+    other = "en" if locale == "pt" else "pt"
+    return _shell(t, t["privacy"], privacy_body(locale), nonce, f"/privacy?lang={other}")
 
 
 def home_page(locale: str, nonce: str) -> str:

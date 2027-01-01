@@ -98,6 +98,35 @@ def alert_message(locale: str, alert_type: str) -> str:
     return table.get(alert_type, table["general"])
 
 
+def alert_email(locale: Optional[str], alert_type: str, nickname: Optional[str]) -> tuple[str, str]:
+    """Subject and body of the email sent when no push could reach the owner."""
+    what = alert_message(locale, alert_type)
+    subject = f"VizinhoAlert · {nickname}" if nickname else "VizinhoAlert"
+    if normalize_locale(locale) == "en":
+        return subject, (
+            f"{what}.\n\nWe couldn't send a notification to your phone, so we're emailing you instead. "
+            "Open the VizinhoAlert app to answer, and check that its notifications are on.\n\n"
+            "You can remove this address in the app, under Settings."
+        )
+    return subject, (
+        f"{what}.\n\nNão conseguimos enviar uma notificação para o seu telemóvel, por isso enviamos este email. "
+        "Abra a app VizinhoAlert para responder e confirme que as notificações estão ligadas.\n\n"
+        "Pode remover este endereço na app, em Definições."
+    )
+
+
+def email_code_message(locale: Optional[str], code: str, minutes: int) -> tuple[str, str]:
+    if normalize_locale(locale) == "en":
+        return f"{code} is your VizinhoAlert code", (
+            f"Type {code} in the app to confirm this address. The code works for {minutes} minutes.\n\n"
+            "If you didn't ask for it, ignore this email and nothing else will be sent."
+        )
+    return f"{code} é o seu código VizinhoAlert", (
+        f"Escreva {code} na app para confirmar este endereço. O código é válido durante {minutes} minutos.\n\n"
+        "Se não o pediu, ignore este email e não enviaremos mais nada."
+    )
+
+
 def status_update(locale: str, status: str) -> tuple[str, str]:
     table = STATUS_UPDATES[normalize_locale(locale)]
     return table["title"], table.get(status, "")
@@ -117,6 +146,7 @@ WEB = {
         "pending_title": "Aviso registado",
         "delivery_pending": "Estamos a tentar notificar o dono.",
         "delivery_sent": "Enviámos uma notificação para o telemóvel do dono. Pode fechar esta página ou esperar pela resposta.",
+        "delivery_emailed": "Não foi possível notificar o telemóvel do dono, por isso enviámos-lhe um email. Pode demorar mais a ver.",
         "failed_title": "Aviso registado, mas o dono não foi notificado",
         "delivery_failed": "Não conseguimos enviar uma notificação para o telemóvel do dono. Ele só verá o aviso quando abrir a app. Se for urgente, tente encontrá-lo de outra forma.",
         "waiting": "À espera da resposta do dono…",
@@ -131,12 +161,15 @@ WEB = {
         "err_generic": "Não foi possível enviar. Verifique a ligação e tente outra vez.",
         "not_found_title": "Este autocolante não está ativo",
         "not_found_lead": "O carro foi removido ou o código não é válido.",
+        "inactive_title": "Este autocolante ainda não foi ativado",
+        "inactive_lead": "Se é seu, abra a app VizinhoAlert, toque em Veículos e use o código de ativação que veio com ele.",
+        "privacy": "Privacidade",
         "footer": "VizinhoAlert: avisos entre vizinhos, sem trocar contactos.",
         "get_sticker": "Quero um autocolante para o meu carro",
         "switch": "English",
         "home_title": "Avisos entre vizinhos, sem trocar contactos",
         "home_lead": "Cole o autocolante VizinhoAlert no carro. Quem vir as luzes acesas, uma janela aberta ou risco de reboque avisa-o num toque, sem saber o seu nome ou número.",
-        "home_steps": ["Registe a matrícula na app (só guardamos um código cifrado).", "Imprima ou peça o autocolante.", "Os vizinhos leem o código com a câmara e escolhem o aviso."],
+        "home_steps": ["Registe o carro na app. Não pedimos a matrícula.", "Imprima o autocolante ou ative um já impresso.", "Os vizinhos leem o código com a câmara e escolhem o aviso."],
     },
     "en": {
         "lang": "en",
@@ -150,6 +183,7 @@ WEB = {
         "pending_title": "Alert saved",
         "delivery_pending": "We're trying to notify the owner.",
         "delivery_sent": "We sent a notification to the owner's phone. You can close this page or wait for their answer.",
+        "delivery_emailed": "We couldn't notify the owner's phone, so we sent them an email. They may take longer to see it.",
         "failed_title": "Alert saved, but the owner wasn't notified",
         "delivery_failed": "We couldn't send a notification to the owner's phone. They'll only see the alert when they open the app. If it's urgent, try to find them another way.",
         "waiting": "Waiting for the owner's answer…",
@@ -164,11 +198,14 @@ WEB = {
         "err_generic": "Couldn't send. Check your connection and try again.",
         "not_found_title": "This sticker isn't active",
         "not_found_lead": "The car was removed or the code isn't valid.",
+        "inactive_title": "This sticker hasn't been activated yet",
+        "inactive_lead": "If it's yours, open the VizinhoAlert app, tap Vehicles and use the activation code that came with it.",
+        "privacy": "Privacy",
         "footer": "VizinhoAlert: neighbours alerting each other, no contact details shared.",
         "get_sticker": "Get a sticker for my car",
         "switch": "Português",
         "home_title": "Neighbours alerting each other, no contact details shared",
         "home_lead": "Put a VizinhoAlert sticker on your car. Anyone who sees the lights on, a window open or a towing risk can tell you in one tap, without knowing your name or number.",
-        "home_steps": ["Register your plate in the app (we only keep a scrambled code).", "Print or order the sticker.", "Neighbours scan it with their camera and pick the alert."],
+        "home_steps": ["Register your car in the app. We don't ask for your plate.", "Print the sticker or activate a pre-printed one.", "Neighbours scan it with their camera and pick the alert."],
     },
 }

@@ -18,8 +18,10 @@ from app.core.rate_limiter import limiter
 from app.core.security import generate_anonymous_token, hash_device_id
 from app.models.alert import Alert, AlertType
 from app.models.device import Device
+from app.models.sticker import Sticker
+from app.schemas.alert import round_position
 from app.services import alert_service
-from app.web.page import home_page, not_found_page, vehicle_page
+from app.web.page import home_page, inactive_page, not_found_page, privacy_page, vehicle_page
 
 
 router = APIRouter(include_in_schema=False)
@@ -59,6 +61,12 @@ def render_home(request: Request, lang: Optional[str] = None) -> HTMLResponse:
     return _html(home_page(_locale(request, lang), nonce), nonce)
 
 
+@router.get("/privacy", response_class=HTMLResponse)
+async def privacy(request: Request, lang: Optional[str] = Query(None, max_length=8)):
+    nonce = secrets.token_urlsafe(16)
+    return _html(privacy_page(_locale(request, lang), nonce), nonce)
+
+
 @router.get("/vehicle/{token}", response_class=HTMLResponse)
 @limiter.limit("60/minute")
 async def scan_page(
@@ -72,6 +80,9 @@ async def scan_page(
     vehicle = await alert_service.find_vehicle(db, token) if _token_looks_valid(token) else None
     if vehicle is None:
         other = "en" if locale == "pt" else "pt"
+        printed = _token_looks_valid(token) and await db.scalar(select(Sticker.id).where(Sticker.qr_code_token == token))
+        if printed:
+            return _html(inactive_page(locale, nonce, f"/vehicle/{token}?lang={other}"), nonce)
         return _html(not_found_page(locale, nonce, f"/vehicle/{token}?lang={other}"), nonce, 404)
     return _html(vehicle_page(locale, token, vehicle.nickname, vehicle.driver_note, nonce), nonce)
 
@@ -80,6 +91,8 @@ class WebAlertRequest(BaseModel):
     alert_type: AlertType
     latitude: Optional[float] = Field(None, ge=-90, le=90)
     longitude: Optional[float] = Field(None, ge=-180, le=180)
+
+    _round = field_validator("latitude", "longitude")(round_position)
 
     @field_validator("alert_type", mode="before")
     @classmethod

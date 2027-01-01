@@ -1,7 +1,7 @@
 from app.schemas.device import (
     DeviceRegisterRequest,
     DeviceRegisterResponse,
-    DeviceUpdateLocationRequest,
+    DeviceUpdateRequest,
     DeviceResponse,
 )
 from app.schemas.vehicle import (
@@ -22,7 +22,7 @@ from app.schemas.push import (
 __all__ = [
     "DeviceRegisterRequest",
     "DeviceRegisterResponse",
-    "DeviceUpdateLocationRequest",
+    "DeviceUpdateRequest",
     "DeviceResponse",
     "VehicleRegisterRequest",
     "VehicleResponse",

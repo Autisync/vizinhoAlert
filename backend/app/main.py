@@ -84,5 +84,5 @@ async def root(request: Request, lang: str | None = None):
         "service": "VizinhoAlert API",
         "version": __version__,
         "status": "operational",
-        "privacy": "GDPR compliant",
+        "privacy": "/privacy",
     }

@@ -98,16 +98,12 @@ async def send_push_notification(
     alert: Alert,
     vehicle_nickname: str | None = None,
 ) -> bool:
-    """Tell the vehicle owner about a new alert, in the owner's language."""
+    """Tell one of the vehicle's drivers about a new alert, in their language."""
     locale = owner.locale
     title = f"VizinhoAlert · {vehicle_nickname}" if vehicle_nickname else "VizinhoAlert"
     body = alert_message(locale, alert.alert_type.value)
     data = {"kind": "alert", "alert_id": str(alert.id), "alert_type": alert.alert_type.value}
-    if await send_to_device(db, owner.id, title, body, data):
-        alert.notification_sent_at = utcnow()
-        return True
-    alert.notification_failed_at = utcnow()
-    return False
+    return await send_to_device(db, owner.id, title, body, data)
 
 
 async def send_status_update(db: AsyncSession, sender: Device, alert: Alert) -> bool:

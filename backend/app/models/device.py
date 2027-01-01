@@ -10,8 +10,7 @@ from app.core.clock import utcnow
 class Device(Base):
     """
     Anonymous device registration.
-    No personal data stored - only hashed device ID and anonymous token.
-    GDPR Compliant: No PII, auto-deletion supported.
+    No name or phone number. The owner may add an email as a backup for push.
     """
     __tablename__ = "devices"
     
@@ -19,9 +18,12 @@ class Device(Base):
     device_id_hash = Column(String(64), unique=True, nullable=False, index=True)
     anonymous_token = Column(String(64), unique=True, nullable=False)
     
-    # Location (approximate, for alert radius)
-    last_latitude = Column(Float, nullable=True)
-    last_longitude = Column(Float, nullable=True)
+    # Optional verified email, used only when no push can be sent.
+    email = Column(String(254), nullable=True)
+    email_pending = Column(String(254), nullable=True)
+    email_code_hash = Column(String(64), nullable=True)
+    email_code_sent_at = Column(DateTime(timezone=True), nullable=True)
+    email_code_attempts = Column(Integer, nullable=False, default=0)
     
     # Settings
     alert_radius_km = Column(Float, default=2.0)

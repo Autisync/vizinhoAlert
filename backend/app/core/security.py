@@ -10,22 +10,9 @@ from fastapi import HTTPException, status, Depends
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 
 from app.core.config import settings
-from app.core.plate_validation import normalize_plate
 
 
 security = HTTPBearer()
-
-
-def hash_vehicle_id(vehicle_id: str) -> str:
-    """
-    Hash vehicle ID for privacy - one-way hash using pepper from settings.
-    IMPORTANT: vehicle_id should already be normalized (uppercase, no spaces/dashes).
-    This ensures consistent hashing regardless of input format.
-    """
-    # Normalize before hashing to ensure consistency
-    # "ab-12 cde" and "AB12CDE" will produce the same hash
-    normalized = normalize_plate(vehicle_id)
-    return hashlib.sha256(f"{settings.VEHICLE_HASH_PEPPER}{normalized}".encode()).hexdigest()
 
 
 def hash_device_id(device_id: str) -> str:
@@ -33,20 +20,25 @@ def hash_device_id(device_id: str) -> str:
     return hashlib.sha256(f"{settings.DEVICE_HASH_PEPPER}{device_id}".encode()).hexdigest()
 
 
-# No 0/O, 1/I/L: the code is meant to be written down and typed back.
-RECOVERY_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
+# No 0/O, 1/I/L: codes are meant to be written down and typed back.
+CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
 
 
-def generate_recovery_code() -> str:
+def generate_code() -> str:
     """12 random characters (about 59 bits), shown as XXXX-XXXX-XXXX."""
-    raw = "".join(secrets.choice(RECOVERY_ALPHABET) for _ in range(12))
+    raw = "".join(secrets.choice(CODE_ALPHABET) for _ in range(12))
     return "-".join((raw[:4], raw[4:8], raw[8:]))
 
 
-def hash_recovery_code(code: str) -> str:
-    """Case, spaces and dashes don't matter when the code is typed back."""
+def hash_code(code: str) -> str:
+    """Activation, recovery and share codes. Case, spaces and dashes don't matter."""
     normalized = "".join(c for c in code.upper() if c.isalnum())
-    return hashlib.sha256(f"{settings.VEHICLE_HASH_PEPPER}recovery:{normalized}".encode()).hexdigest()
+    return hashlib.sha256(f"{settings.VEHICLE_HASH_PEPPER}code:{normalized}".encode()).hexdigest()
+
+
+def hash_email_code(device_id: uuid.UUID, code: str) -> str:
+    """Tied to one phone: a six-digit code is only safe with few attempts (see auth.py)."""
+    return hashlib.sha256(f"{settings.DEVICE_HASH_PEPPER}email:{device_id}:{code}".encode()).hexdigest()
 
 
 def generate_anonymous_token() -> str:

@@ -8,7 +8,12 @@ from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_valid
 from app.models.alert import AlertStatus, AlertType
 
 # Did the owner's phone get a push? See Alert.delivery.
-AlertDelivery = Literal["pending", "sent", "failed"]
+AlertDelivery = Literal["pending", "sent", "emailed", "failed"]
+
+
+def round_position(value: Optional[float]) -> Optional[float]:
+    """Three decimals, about 100 m: enough to recognise the street, not the exact spot."""
+    return None if value is None else round(value, 3)
 
 
 class AlertCreateRequest(BaseModel):
@@ -18,6 +23,8 @@ class AlertCreateRequest(BaseModel):
     # Optional: a sender who refuses location can still alert.
     latitude: Optional[float] = Field(None, ge=-90, le=90)
     longitude: Optional[float] = Field(None, ge=-180, le=180)
+
+    _round = field_validator("latitude", "longitude")(round_position)
 
     @field_validator("alert_type", mode="before")
     @classmethod

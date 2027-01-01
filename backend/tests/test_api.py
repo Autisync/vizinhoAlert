@@ -76,16 +76,9 @@ async def register(client, locale=None) -> dict:
     return {"Authorization": f"Bearer {r.json()['access_token']}"}
 
 
-def random_plate() -> str:
-    import random
-    import string
-    letters = string.ascii_uppercase.replace("I", "").replace("Q", "")
-    return "".join(random.choices(letters, k=2)) + f"{random.randint(10, 99)}" + "".join(random.choices(letters, k=3))
-
-
 async def owner_with_vehicle(client, nickname="Blue Clio"):
     owner = await register(client)
-    r = await client.post("/vehicles", json={"vehicle_id": random_plate(), "nickname": nickname}, headers=owner)
+    r = await client.post("/vehicles", json={"nickname": nickname}, headers=owner)
     assert r.status_code == 201, r.text
     return owner, r.json()
 
@@ -209,29 +202,27 @@ async def test_push_token_rejects_non_expo_values(client):
     assert r.status_code == 422
 
 
-async def test_duplicate_plate_and_vehicle_cap(client):
+async def test_vehicle_cap(client):
     owner = await register(client)
-    plate = random_plate()
-    assert (await client.post("/vehicles", json={"vehicle_id": plate}, headers=owner)).status_code == 201
-    dup = await client.post("/vehicles", json={"vehicle_id": plate.lower()}, headers=owner)
-    assert dup.status_code == 409
-    for _ in range(4):
-        assert (await client.post("/vehicles", json={"vehicle_id": random_plate()}, headers=owner)).status_code == 201
-    assert (await client.post("/vehicles", json={"vehicle_id": random_plate()}, headers=owner)).status_code == 400
+    for _ in range(5):
+        assert (await client.post("/vehicles", json={}, headers=owner)).status_code == 201
+    assert (await client.post("/vehicles", json={}, headers=owner)).status_code == 400
 
 
-async def test_invalid_plate_is_rejected(client):
-    owner = await register(client)
-    r = await client.post("/vehicles", json={"vehicle_id": "INVALID"}, headers=owner)
-    assert r.status_code == 422
-    assert "Invalid license plate format" in r.text
+async def test_plate_from_older_apps_is_ignored_and_not_stored(client):
+    owner, other = await register(client), await register(client)
+    for phone in (owner, other):   # no longer a way to claim, or be locked out of, a plate
+        r = await client.post("/vehicles", json={"vehicle_id": "AA-12-BB", "nickname": "Clio"}, headers=phone)
+        assert r.status_code == 201
+    async with async_session_maker() as db:
+        assert await db.scalar(text("SELECT count(*) FROM vehicles WHERE vehicle_id_hash IS NOT NULL")) == 0
 
 
 async def test_delete_my_data_revokes_token(client):
     owner, vehicle = await owner_with_vehicle(client)
     assert (await client.delete("/auth/me", headers=owner)).status_code == 204
     # the JWT still verifies, but the device is gone: no new vehicles on a dead account
-    r = await client.post("/vehicles", json={"vehicle_id": random_plate()}, headers=owner)
+    r = await client.post("/vehicles", json={}, headers=owner)
     assert r.status_code == 401
     neighbour = await register(client)
     assert (await send_alert(client, neighbour, vehicle["qr_code_token"])).status_code == 404
@@ -260,12 +251,12 @@ async def web():
 async def test_migrations_recorded():
     async with async_session_maker() as db:
         versions = set((await db.execute(text("SELECT version FROM schema_migrations"))).scalars().all())
-    assert {"001_initial_schema", "002_web_alerts_locale_notes", "003_recovery_code_delivery"} <= versions
+    assert {"001_initial_schema", "002_web_alerts_locale_notes", "003_recovery_code_delivery", "004_codes_members_email"} <= versions
 
 
 async def test_owner_gets_push_in_their_language(client, fake_expo):
     owner = await register(client, locale="pt-PT")
-    r = await client.post("/vehicles", json={"vehicle_id": random_plate()}, headers=owner)
+    r = await client.post("/vehicles", json={}, headers=owner)
     await client.post("/push/token", json={"token": "ExponentPushToken[ptowner00001]", "platform": "ios"}, headers=owner)
     neighbour = await register(client)
     await send_alert(client, neighbour, r.json()["qr_code_token"], "towing_risk")
@@ -351,7 +342,7 @@ async def test_status_key_never_leaks_to_owner(client, web):
 async def test_browser_root_gets_landing_page(web):
     r = await web.get("/", headers={"Accept": "text/html"})
     assert r.status_code == 200 and "VizinhoAlert" in r.text
-    assert (await web.get("/")).json()["version"] == "1.2.0"
+    assert (await web.get("/")).json()["version"] == "1.3.0"
 
 
 async def test_sender_is_told_when_owner_cannot_be_reached(client, web, fake_expo):
@@ -392,23 +383,25 @@ async def test_slow_push_answers_pending_then_sent(client, fake_expo, monkeypatc
     assert sent[0]["delivery"] == "sent"
 
 
+async def redeem(client, headers, code):
+    return await client.post("/vehicles/redeem", json={"code": code}, headers=headers)
+
+
 async def test_recovery_code_moves_vehicle_to_new_phone(client, fake_expo):
-    old, plate = await register(client), random_plate()
-    vehicle = (await client.post("/vehicles", json={"vehicle_id": plate, "nickname": "Clio"}, headers=old)).json()
+    old, vehicle = await owner_with_vehicle(client, nickname="Clio")
     assert vehicle["has_recovery_code"] is False
     neighbour = await register(client)
     await send_alert(client, neighbour, vehicle["qr_code_token"])
-    code = (await client.post(f"/vehicles/{vehicle['id']}/recovery-code", headers=old)).json()["recovery_code"]
+    code = (await client.post(f"/vehicles/{vehicle['id']}/recovery-code", headers=old)).json()["code"]
     listed = (await client.get("/vehicles", headers=old)).json()[0]
     assert listed["has_recovery_code"] is True and "recovery_code_hash" not in listed
 
     new = await register(client)
-    assert (await client.post("/vehicles", json={"vehicle_id": plate}, headers=new)).status_code == 409
-    body = {"vehicle_id": plate.lower(), "recovery_code": code.lower().replace("-", " ")}
     for _ in range(2):   # retrying after a lost reply is harmless
-        r = await client.post("/vehicles/recover", json=body, headers=new)
-        assert r.status_code == 200, r.text
-    assert r.json()["qr_code_token"] == vehicle["qr_code_token"] and r.json()["nickname"] == "Clio"
+        r = await redeem(client, new, code.lower().replace("-", " "))
+        assert r.status_code == 200 and r.json()["kind"] == "recovered", r.text
+    moved = r.json()["vehicle"]
+    assert moved["qr_code_token"] == vehicle["qr_code_token"] and moved["nickname"] == "Clio"
     assert (await client.get("/alerts", headers=new)).json()["total"] == 1   # history came along
     assert (await client.get("/vehicles", headers=old)).json() == []
     assert (await client.get("/alerts", headers=old)).json()["total"] == 0
@@ -419,26 +412,186 @@ async def test_recovery_code_moves_vehicle_to_new_phone(client, fake_expo):
     assert fake_expo.sent[0][0]["to"] == "ExponentPushToken[newphone0001]"
 
 
-async def test_recovery_refuses_wrong_or_replaced_codes(client):
-    owner, plate = await register(client), random_plate()
-    vehicle = (await client.post("/vehicles", json={"vehicle_id": plate}, headers=owner)).json()
+async def test_redeem_refuses_wrong_or_replaced_codes(client):
+    owner, vehicle = await owner_with_vehicle(client)
     other = await register(client)
-
-    async def recover(code, p=plate):
-        return await client.post("/vehicles/recover", json={"vehicle_id": p, "recovery_code": code}, headers=other)
-
-    assert (await recover("AAAA-AAAA-AAAA")).status_code == 404   # no code was ever made
     url = f"/vehicles/{vehicle['id']}/recovery-code"
     assert (await client.post(url, headers=other)).status_code == 404   # not their vehicle
-    first = (await client.post(url, headers=owner)).json()["recovery_code"]
-    second = (await client.post(url, headers=owner)).json()["recovery_code"]
-    wrong_code, wrong_plate = await recover(first), await recover(second, random_plate())
-    assert wrong_code.status_code == wrong_plate.status_code == 404
-    assert wrong_code.json() == wrong_plate.json()
+    first = (await client.post(url, headers=owner)).json()["code"]
+    second = (await client.post(url, headers=owner)).json()["code"]
+    assert (await redeem(client, other, "AAAA-AAAA-AAAA")).status_code == 404
+    assert (await redeem(client, other, first)).status_code == 404
     for _ in range(5):
-        await client.post("/vehicles", json={"vehicle_id": random_plate()}, headers=other)
-    assert (await recover(second)).status_code == 400   # five-vehicle cap still applies
+        await client.post("/vehicles", json={}, headers=other)
+    assert (await redeem(client, other, second)).status_code == 400   # five-vehicle cap still applies
     assert len((await client.get("/vehicles", headers=owner)).json()) == 1
+
+
+async def make_sticker(code):
+    import secrets
+    from app.core.security import hash_code
+    from app.models.sticker import Sticker
+    token = secrets.token_urlsafe(32)
+    async with async_session_maker() as db:
+        db.add(Sticker(qr_code_token=token, activation_code_hash=hash_code(code), batch="test"))
+        await db.commit()
+    return token
+
+
+async def test_printed_sticker_needs_its_activation_code(client, web):
+    from app.core.security import generate_code
+    code = generate_code()
+    token = await make_sticker(code)
+    owner, thief = await register(client), await register(client)
+    page = await web.get(f"/vehicle/{token}?lang=en")
+    assert page.status_code == 200 and "been activated yet" in page.text
+    assert (await send_alert(client, thief, token)).status_code == 404
+    assert (await redeem(client, thief, token[:12])).status_code == 404   # the QR alone proves nothing
+
+    for _ in range(2):
+        r = await redeem(client, owner, code)
+        assert r.status_code == 200 and r.json()["kind"] == "activated"
+    vehicle = r.json()["vehicle"]
+    assert vehicle["qr_code_token"] == token and vehicle["is_verified"] is True
+    assert len((await client.get("/vehicles", headers=owner)).json()) == 1
+    assert (await redeem(client, thief, code)).status_code == 404   # one sticker, one owner
+    assert (await send_alert(client, thief, token)).status_code == 201
+
+    # deleting the car frees the sticker for whoever holds the slip
+    await client.delete(f"/vehicles/{vehicle['id']}", headers=owner)
+    assert (await redeem(client, thief, code)).json()["kind"] == "activated"
+
+
+async def test_sticker_batch_tool(tmp_path):
+    from app.models.sticker import Sticker
+    from app.tools.make_stickers import make_batch
+    from sqlalchemy import func, select
+    out = tmp_path / "s.pdf"
+    await make_batch(5, "garage-1", out)
+    assert out.read_bytes()[:4] == b"%PDF"
+    async with async_session_maker() as db:
+        assert await db.scalar(select(func.count(Sticker.id)).where(Sticker.batch == "garage-1")) == 5
+
+
+async def test_shared_vehicle(client, fake_expo):
+    owner, vehicle = await owner_with_vehicle(client)
+    partner, stranger = await register(client), await register(client)
+    url = f"/vehicles/{vehicle['id']}"
+    code = (await client.post(f"{url}/share-code", headers=owner)).json()["code"]
+    joined = (await redeem(client, partner, code)).json()
+    assert joined["kind"] == "joined" and joined["vehicle"]["role"] == "member"
+    assert (await redeem(client, stranger, code)).status_code == 404   # works once
+    assert (await client.get("/vehicles", headers=owner)).json()[0]["shared_with"] == 1
+
+    for name, phone in (("owner", owner), ("partner", partner)):
+        await client.post("/push/token", json={"token": f"ExponentPushToken[{name}share01]", "platform": "ios"}, headers=phone)
+    alert = (await send_alert(client, stranger, vehicle["qr_code_token"])).json()
+    assert {m[0]["to"] for m in fake_expo.sent} == {"ExponentPushToken[ownershare01]", "ExponentPushToken[partnershare01]"}
+    r = await client.post(f"/alerts/{alert['id']}/acknowledge", headers=partner)
+    assert r.json()["status"] == "acknowledged"
+    assert (await send_alert(client, partner, vehicle["qr_code_token"])).status_code == 400   # own car
+
+    # only the owner hands out codes
+    for path in ("recovery-code", "share-code"):
+        assert (await client.post(f"{url}/{path}", headers=partner)).status_code == 404
+    assert (await client.delete(f"{url}/members", headers=partner)).status_code == 404
+
+    # a partner who deletes the car only leaves it
+    assert (await client.delete(url, headers=partner)).status_code == 204
+    assert (await client.get("/vehicles", headers=partner)).json() == []
+    assert len((await client.get("/vehicles", headers=owner)).json()) == 1
+
+    code = (await client.post(f"{url}/share-code", headers=owner)).json()["code"]
+    await redeem(client, partner, code)
+    assert (await client.delete(f"{url}/members", headers=owner)).status_code == 204
+    assert (await client.get("/alerts", headers=partner)).json()["total"] == 0
+
+
+async def test_expired_share_code(client):
+    from app.models.vehicle import Vehicle
+    owner, vehicle = await owner_with_vehicle(client)
+    code = (await client.post(f"/vehicles/{vehicle['id']}/share-code", headers=owner)).json()["code"]
+    async with async_session_maker() as db:
+        await db.execute(update(Vehicle).where(Vehicle.id == uuid.UUID(vehicle["id"]))
+                         .values(share_code_expires_at=utcnow() - timedelta(seconds=1)))
+        await db.commit()
+    assert (await redeem(client, await register(client), code)).status_code == 404
+
+
+@pytest.fixture
+def mailbox(monkeypatch):
+    from app.core.config import settings
+    from app.services import email_service
+    sent = []
+    monkeypatch.setattr(settings, "SMTP_HOST", "smtp.test")
+    monkeypatch.setattr(settings, "SMTP_FROM", "VizinhoAlert <a@test.eu>")
+    monkeypatch.setattr(email_service, "_send", lambda to, subject, body: sent.append((to, subject, body)))
+    return sent
+
+
+async def test_email_is_the_backup_for_push(client, web, mailbox, fake_expo):
+    owner, vehicle = await owner_with_vehicle(client)
+    assert (await client.put("/auth/me/email", json={"email": "not an email"}, headers=owner)).status_code == 422
+    r = await client.put("/auth/me/email", json={"email": "dona@example.pt"}, headers=owner)
+    assert r.json()["email"] is None and r.json()["email_pending"] == "dona@example.pt"
+    assert (await client.put("/auth/me/email", json={"email": "x@example.pt"}, headers=owner)).status_code == 429
+
+    first = await register(client)   # not verified yet: nothing may be sent there
+    assert (await send_alert(client, first, vehicle["qr_code_token"])).json()["delivery"] == "failed"
+    assert len(mailbox) == 1
+
+    code = mailbox[0][1].split()[0]
+    wrong = "000000" if code != "000000" else "111111"
+    assert (await client.post("/auth/me/email/verify", json={"code": wrong}, headers=owner)).status_code == 400
+    r = await client.post("/auth/me/email/verify", json={"code": code}, headers=owner)
+    assert r.status_code == 200 and r.json()["email"] == "dona@example.pt"
+
+    second = await register(client)
+    assert (await send_alert(client, second, vehicle["qr_code_token"])).json()["delivery"] == "emailed"
+    assert mailbox[-1][0] == "dona@example.pt" and len(mailbox) == 2
+
+    await client.post("/push/token", json={"token": "ExponentPushToken[mailowner001]", "platform": "ios"}, headers=owner)
+    third = await register(client)
+    assert (await send_alert(client, third, vehicle["qr_code_token"])).json()["delivery"] == "sent"
+    assert len(mailbox) == 2   # push worked, no email
+
+    assert (await client.delete("/auth/me/email", headers=owner)).json()["email"] is None
+
+
+async def test_email_code_allows_five_guesses(client, mailbox):
+    owner = await register(client)
+    await client.put("/auth/me/email", json={"email": "dona@example.pt"}, headers=owner)
+    code = mailbox[0][1].split()[0]
+    wrong = "000000" if code != "000000" else "111111"
+    for _ in range(5):
+        await client.post("/auth/me/email/verify", json={"code": wrong}, headers=owner)
+    assert (await client.post("/auth/me/email/verify", json={"code": code}, headers=owner)).status_code == 400
+
+
+async def test_email_is_off_without_smtp(client):
+    owner = await register(client)
+    assert (await client.get("/auth/me", headers=owner)).json()["email_available"] is False
+    assert (await client.put("/auth/me/email", json={"email": "a@b.pt"}, headers=owner)).status_code == 503
+
+
+async def test_position_is_rounded(client, web):
+    owner, vehicle = await owner_with_vehicle(client)
+    body = {"alert_type": "general", "latitude": 38.7223341, "longitude": -9.1393366}
+    await client.post("/alerts", json={**body, "vehicle_qr_token": vehicle["qr_code_token"]}, headers=await register(client))
+    await web.post(f"/vehicle/{vehicle['qr_code_token']}/alert", json=body)
+    alerts = (await client.get("/alerts", headers=owner)).json()["alerts"]
+    assert [(a["latitude"], a["longitude"]) for a in alerts] == [(38.722, -9.139)] * 2
+
+
+async def test_privacy_page(web, monkeypatch):
+    from app.core.config import settings
+    monkeypatch.setattr(settings, "PRIVACY_CONTROLLER", "Example <Lda>")
+    monkeypatch.setattr(settings, "PRIVACY_EMAIL", "privacidade@example.pt")
+    pt, en = await web.get("/privacy?lang=pt"), await web.get("/privacy?lang=en")
+    assert "Os seus direitos" in pt.text and "Your rights" in en.text
+    assert "Example &lt;Lda&gt;" in pt.text and "mailto:privacidade@example.pt" in en.text
+    assert "{" not in en.text.split("<main>")[1]   # every number filled in
+    assert "/privacy?lang=en" in (await web.get("/?lang=en", headers={"Accept": "text/html"})).text
 
 
 async def test_simultaneous_registrations_respect_the_cap(client, monkeypatch):
@@ -453,8 +606,8 @@ async def test_simultaneous_registrations_respect_the_cap(client, monkeypatch):
     monkeypatch.setattr(routes, "_check_vehicle_cap", slow_check)
     owner = await register(client)
     for _ in range(4):
-        await client.post("/vehicles", json={"vehicle_id": random_plate()}, headers=owner)
+        await client.post("/vehicles", json={}, headers=owner)
     results = await asyncio.gather(
-        *(client.post("/vehicles", json={"vehicle_id": random_plate()}, headers=owner) for _ in range(4))
+        *(client.post("/vehicles", json={}, headers=owner) for _ in range(4))
     )
     assert sorted(r.status_code for r in results) == [201, 400, 400, 400]

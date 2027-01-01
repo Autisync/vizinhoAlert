@@ -20,6 +20,7 @@ from app.schemas.alert import (
     SentAlertListResponse,
 )
 from app.services import alert_service
+from app.services.vehicle_access import can_access
 
 
 router = APIRouter()
@@ -49,7 +50,7 @@ async def create_alert(
 
 
 def _my_alerts_filter(device_id: uuid.UUID):
-    my_vehicles = select(Vehicle.id).where(Vehicle.device_id == device_id)
+    my_vehicles = select(Vehicle.id).where(can_access(device_id))
     return and_(Alert.vehicle_id.in_(my_vehicles), Alert.expires_at > utcnow())
 
 

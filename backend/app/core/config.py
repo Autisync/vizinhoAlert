@@ -46,6 +46,18 @@ class Settings(BaseSettings):
     # in the Expo project settings.
     EXPO_ACCESS_TOKEN: str = ""
 
+    # Backup email when no push can be sent. Off while SMTP_HOST or SMTP_FROM is empty.
+    # Port 465 uses TLS from the start; any other port must support STARTTLS.
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = 587
+    SMTP_USER: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_FROM: str = ""
+
+    # Shown on /privacy: who is legally responsible and where to write to them.
+    PRIVACY_CONTROLLER: str = ""
+    PRIVACY_EMAIL: str = ""
+
     # QR Code
     QR_CODE_BASE_URL: str = "https://vizinhoalert.eu/vehicle"
 
@@ -76,6 +88,8 @@ class Settings(BaseSettings):
             # vehicle if they changed. New deployments should set their own.
             log.warning("DEVICE_HASH_PEPPER / VEHICLE_HASH_PEPPER are the example values. "
                         "Set your own before the first device registers; never change them afterwards.")
+        if not self.PRIVACY_CONTROLLER or not self.PRIVACY_EMAIL:
+            log.warning("PRIVACY_CONTROLLER / PRIVACY_EMAIL are not set: /privacy is incomplete.")
         if self.DEBUG:
             log.warning("DEBUG is on in production: error details and /docs are public.")
 

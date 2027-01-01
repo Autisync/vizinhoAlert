@@ -9,17 +9,12 @@ from app.core.clock import utcnow
 
 class Vehicle(Base):
     """
-    Vehicle registration with hashed identifier.
-    No license plate stored - only one-way hash.
-    GDPR Compliant: No PII, hash cannot be reversed.
+    A vehicle is its sticker. No number plate is collected in any form.
     """
     __tablename__ = "vehicles"
     
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     device_id = Column(UUID(as_uuid=True), ForeignKey("devices.id", ondelete="CASCADE"), nullable=False)
-    
-    # Hashed vehicle identifier (one-way hash of license plate or VIN)
-    vehicle_id_hash = Column(String(64), unique=True, nullable=False, index=True)
     
     # QR code unique identifier (for generating QR)
     qr_code_token = Column(String(64), unique=True, nullable=False)
@@ -31,6 +26,11 @@ class Vehicle(Base):
     
     # Lets the owner move the vehicle to a new phone. NULL until they ask for a code.
     recovery_code_hash = Column(String(64), nullable=True)
+    # One-time code that lets another driver's phone in.
+    share_code_hash = Column(String(64), nullable=True)
+    share_code_expires_at = Column(DateTime(timezone=True), nullable=True)
+    # Claimed with the activation code that came with a pre-printed sticker.
+    is_verified = Column(Boolean, nullable=False, default=False)
 
     # Status
     is_active = Column(Boolean, default=True)

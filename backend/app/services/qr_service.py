@@ -42,12 +42,8 @@ def _logo(draw: ImageDraw.ImageDraw, cx: int, cy: int) -> None:
     draw.ellipse((cx + 16, cy + 14, cx + 26, cy + 24), fill="#ff9500")
 
 
-@lru_cache(maxsize=512)
-def generate_qr_code(qr_token: str) -> Tuple[str, str]:
-    """
-    Returns (qr_url, data URL of the sticker PNG). Cached: the sticker never changes
-    for a token.
-    """
+def sticker_image(qr_token: str) -> Image.Image:
+    """The printable sticker, W x H pixels."""
     qr_url = f"{settings.QR_CODE_BASE_URL}/{qr_token}"
 
     qr = qrcode.QRCode(error_correction=qrcode.constants.ERROR_CORRECT_Q, border=2)
@@ -72,6 +68,17 @@ def generate_qr_code(qr_token: str) -> Tuple[str, str]:
     draw.line((120, 950, W - 120, 950), fill="#d6d8dc", width=2)
     _centered(draw, 972, "Sem app · No app needed · Anónimo", _font(28), ACCENT)
 
+    return sticker
+
+
+@lru_cache(maxsize=512)
+def generate_qr_code(qr_token: str) -> Tuple[str, str]:
+    """
+    Returns (qr_url, data URL of the sticker PNG). Cached: the sticker never changes
+    for a token.
+    """
+    qr_url = f"{settings.QR_CODE_BASE_URL}/{qr_token}"
+    sticker = sticker_image(qr_token)
     buffer = io.BytesIO()
     sticker.save(buffer, format="PNG", optimize=True)
     return qr_url, "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode("ascii")

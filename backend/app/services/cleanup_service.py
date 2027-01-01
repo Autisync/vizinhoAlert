@@ -11,13 +11,14 @@ import asyncio
 import logging
 from datetime import timedelta
 
-from sqlalchemy import delete, exists, select, text
+from sqlalchemy import delete, exists, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.clock import utcnow
 from app.models.alert import Alert
 from app.models.device import Device
 from app.models.vehicle import Vehicle
+from app.models.vehicle_member import VehicleMember
 
 
 log = logging.getLogger("vizinhoalert.cleanup")
@@ -34,7 +35,11 @@ async def cleanup_expired_alerts(db: AsyncSession) -> int:
 
 async def cleanup_inactive_devices(db: AsyncSession) -> int:
     now = utcnow()
-    owns_vehicle = exists(select(Vehicle.id).where(Vehicle.device_id == Device.id))
+    # Includes phones a vehicle was shared with: they still need its alerts.
+    owns_vehicle = or_(
+        exists(select(Vehicle.id).where(Vehicle.device_id == Device.id)),
+        exists(select(VehicleMember.device_id).where(VehicleMember.device_id == Device.id)),
+    )
     result = await db.execute(
         delete(Device).where(
             ((~owns_vehicle) & (Device.last_seen_at < now - timedelta(days=DEVICE_RETENTION_DAYS)))
