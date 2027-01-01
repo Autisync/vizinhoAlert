@@ -589,10 +589,14 @@ async def test_email_guesses_are_capped_across_codes(client, mailbox):
 async def test_parallel_email_requests_send_one_code(client, mailbox):
     import asyncio
     owner = await register(client)
-    results = await asyncio.gather(*(
-        client.put("/auth/me/email", json={"email": f"d{i}@example.pt"}, headers=owner) for i in range(3)
-    ))
-    assert sorted(r.status_code for r in results) == [200, 429, 429] and len(mailbox) == 1
+    device_id = uuid.UUID((await client.get("/auth/me", headers=owner)).json()["id"])
+    # Another request has just stored its code but hasn't committed yet.
+    async with async_session_maker() as db:
+        await db.execute(update(Device).where(Device.id == device_id).values(email_code_sent_at=utcnow()))
+        second = asyncio.create_task(client.put("/auth/me/email", json={"email": "d@example.pt"}, headers=owner))
+        await asyncio.sleep(0.5)
+        await db.commit()
+    assert (await second).status_code == 429 and mailbox == []
 
 
 async def test_email_that_cannot_be_sent_can_be_retried(client, mailbox, monkeypatch):
