@@ -16,6 +16,6 @@ USER appuser
 
 EXPOSE 8000
 
-# --proxy-headers lets uvicorn log the real client behind the tunnel; the API itself
+# uvicorn must not rewrite the caller's address: it would believe any X-Forwarded-For. The API
 # only trusts proxy headers from TRUSTED_PROXIES (see app/core/rate_limiter.py).
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers"]

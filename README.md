@@ -1,13 +1,15 @@
 # VizinhoAlert — Privacy-First Neighborhood Alert System 🚨
 
-VizinhoAlert lets neighbours warn a car owner about their vehicle (lights left on, window open, alarm going off, towing risk...) by scanning the QR sticker on the car. The owner gets a push notification; nobody shares a name, phone number or plate.
+VizinhoAlert lets neighbours warn a car owner about their vehicle (lights left on, window open, alarm going off, towing risk...) by scanning the QR sticker on the car. The owner gets a push notification; nobody shares a name or phone number, and the plate is optional.
 
 How it works:
 
-1. The owner registers a plate in the app (only a one-way hash is stored) and prints the QR sticker from **My Vehicles → QR → Share or print sticker**.
+1. The owner adds the car in the app and prints the QR sticker from **My Vehicles → QR → Share or print sticker**, or activates a pre-printed sticker with the code that came with it (**Have a code?**). The same box takes a recovery code (new phone) or a code from another driver who shares the car.
 2. A neighbour scans the sticker with **Scan QR** and picks one of the predefined alerts (no free text, so it can't be used to harass).
 3. The owner is notified, and can mark the alert **On my way**, **Sorted**, or **Report** it if it was false or abusive. Senders who keep getting reported are blocked for a week.
 4. The sender sees the answer: in the app's **Sent** tab (plus a notification), or live on the web page.
+
+Can't scan it? Type the six-character code printed on the sticker, in the app or at vizinhoalert.eu. Owners with a verified sticker can also add their plate, so people who only see the plate can report the car; the sender is never told whether a plate is registered.
 
 Anyone can scan the sticker with the normal phone camera: it opens a web page (`/vehicle/<token>`) that sends the same alert, no app needed. The app and the web page speak Portuguese (Portugal) and English, following the phone's language (Settings can override it), and push messages go out in the owner's language. Owners can add a short note shown to people who scan ("Back in 10 min").
 
@@ -75,9 +77,9 @@ npx expo start --dev-client
 
 ## 🔐 Privacy & Security
 
-- **No personal data collection**: Device IDs are generated locally using `expo-crypto`
-- **License plates are hashed**: Raw plates never stored (SHA-256 with pepper)
-- **Location used only for alerts**: the sender's approximate position is kept with the alert and deleted with it after 30 days
+- **Little personal data**: no name or phone number. A plate is optional and only kept scrambled. Phones get a random ID, generated with `expo-crypto`. An email is optional and only used when a notification can't be sent
+- **Privacy policy**: [vizinhoalert.eu/privacy](https://vizinhoalert.eu/privacy), kept in `backend/app/web/privacy.py`. Update it whenever the data we keep changes
+- **Location used only for alerts**: the sender's position, rounded to about 100 m, is kept with the alert and deleted with it after 30 days
 - **Delete my data**: Settings → Delete all my data removes the phone's ID, vehicles and alerts from the server
 - **HTTPS required**: All API calls use secure connections
 

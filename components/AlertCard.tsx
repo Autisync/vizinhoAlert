@@ -84,6 +84,7 @@ function AlertCardInner({ alert, onChange, highlighted }: AlertCardProps) {
           <Text className="text-muted text-xs" style={FONT.mono}>
             {formatTimeAgo(alert.created_at)} · {formatCountdown(alert.expires_at)}
           </Text>
+          {alert.via_plate ? <Text className="text-muted text-xs mt-1">{t("card.viaPlate")}</Text> : null}
         </View>
       </View>
 

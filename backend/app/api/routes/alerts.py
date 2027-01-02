@@ -9,7 +9,7 @@ from app.core.clock import utcnow
 from app.core.database import async_session_maker, get_db
 from app.core.rate_limiter import limiter
 from app.core.security import verify_token
-from app.models.alert import Alert
+from app.models.alert import Alert, AlertType
 from app.models.device import Device
 from app.models.vehicle import Vehicle
 from app.schemas.alert import (
@@ -17,9 +17,14 @@ from app.schemas.alert import (
     AlertListResponse,
     AlertReportRequest,
     AlertResponse,
+    FindCodeRequest,
+    FindCodeResponse,
     SentAlertListResponse,
 )
+from app.schemas.vehicle import PlateRequest
 from app.services import alert_service
+from app.services.short_codes import find_token
+from app.services.vehicle_access import can_access
 
 
 router = APIRouter()
@@ -30,14 +35,13 @@ router = APIRouter()
 async def create_alert(
     request: Request,
     data: AlertCreateRequest,
-    background: BackgroundTasks,
     sender: Device = Depends(get_active_device),
     db: AsyncSession = Depends(get_db),
 ):
     """
     Alert a vehicle's owner after scanning its QR sticker.
     Only predefined alert types: no free text, so the channel can't be used for abuse.
-    The push to the owner is sent right after the response.
+    `delivery` in the answer says whether a push could be sent to the owner.
     """
     vehicle = await alert_service.find_vehicle(db, data.vehicle_qr_token)
     if not vehicle:
@@ -45,12 +49,43 @@ async def create_alert(
     alert = await alert_service.create_alert(
         db, sender, vehicle, data.alert_type, data.latitude, data.longitude
     )
-    background.add_task(alert_service.notify_owner, async_session_maker, alert.id)
+    await alert_service.notify_owner_and_wait(db, async_session_maker, alert)
     return alert
 
 
+@router.post("/find-code", response_model=FindCodeResponse)
+@limiter.limit("10/minute;60/hour")
+async def find_code(
+    request: Request,
+    data: FindCodeRequest,
+    sender: Device = Depends(get_active_device),
+    db: AsyncSession = Depends(get_db),
+):
+    """The sticker behind a short code, for someone who can't scan it."""
+    token = await find_token(db, data.code)
+    if token is None or await alert_service.find_vehicle(db, token) is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No car has that code")
+    return FindCodeResponse(qr_code_token=token)
+
+
+class PlateAlertRequest(PlateRequest):
+    alert_type: AlertType
+
+
+@router.post("/by-plate", status_code=status.HTTP_202_ACCEPTED)
+@limiter.limit("10/hour;30/day")
+async def alert_by_plate(
+    request: Request,
+    data: PlateAlertRequest,
+    sender: Device = Depends(get_active_device),
+):
+    """Always the same answer, whether or not the plate is registered."""
+    alert_service.alert_plate(async_session_maker, sender, data.plate, data.alert_type)
+    return {"status": "received"}
+
+
 def _my_alerts_filter(device_id: uuid.UUID):
-    my_vehicles = select(Vehicle.id).where(Vehicle.device_id == device_id)
+    my_vehicles = select(Vehicle.id).where(can_access(device_id))
     return and_(Alert.vehicle_id.in_(my_vehicles), Alert.expires_at > utcnow())
 
 
@@ -86,7 +121,7 @@ async def list_sent_alerts(
         await db.execute(
             select(Alert, Vehicle.nickname)
             .join(Vehicle, Vehicle.id == Alert.vehicle_id)
-            .where(Alert.sender_device_id == device_id, Alert.expires_at > utcnow())
+            .where(Alert.sender_device_id == device_id, Alert.via_plate.is_(False), Alert.expires_at > utcnow())
             .order_by(Alert.created_at.desc())
             .limit(limit)
         )
@@ -101,6 +136,7 @@ async def list_sent_alerts(
                 "acknowledged_at": a.acknowledged_at,
                 "resolved_at": a.resolved_at,
                 "vehicle_nickname": nickname,
+                "delivery": a.delivery,
             }
             for a, nickname in rows
         ]

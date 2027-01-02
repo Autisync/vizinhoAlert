@@ -1,66 +1,79 @@
-from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator, model_validator
-from typing import Optional
 from datetime import datetime
+from typing import Literal, Optional
 from uuid import UUID
 
-from app.core.plate_validation import validate_license_plate, detect_country
+from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator
+
+from app.core.security import normalize_code
+
+
+def _strip(v: Optional[str]) -> Optional[str]:
+    return v.strip() if isinstance(v, str) else v
 
 
 class VehicleRegisterRequest(BaseModel):
-    """Request to register a vehicle"""
-    vehicle_id: str = Field(
-        ..., 
-        min_length=4, 
-        max_length=20, 
-        description="Vehicle license plate (GB, IE, or EU format)"
-    )
+    """
+    Register a vehicle with a sticker the owner prints at home. App versions up to 1.2.0
+    also send the plate as `vehicle_id`; it is ignored and never stored.
+    """
     nickname: Optional[str] = Field(None, max_length=50)
     driver_note: Optional[str] = Field(None, max_length=80)
-    
-    # Auto-detected country info (populated after validation)
-    detected_country_code: Optional[str] = None
-    detected_country_name: Optional[str] = None
-    
-    @field_validator('vehicle_id')
-    @classmethod
-    def validate_and_normalize_plate(cls, v: str) -> str:
-        """Validate and normalize the license plate"""
-        plate_norm, _, _ = validate_license_plate(v)
-        return plate_norm  # Return normalized plate
-    
-    @field_validator('nickname')
-    @classmethod
-    def nickname_strip(cls, v: Optional[str]) -> Optional[str]:
-        """Strip whitespace from nickname"""
-        return v.strip() if v else v
-    
-    @model_validator(mode='after')
-    def auto_detect_country(self) -> 'VehicleRegisterRequest':
-        """Auto-fill detected country fields after validation"""
-        code, name = detect_country(self.vehicle_id)
-        self.detected_country_code = code
-        self.detected_country_name = name
-        return self
+
+    _strip = field_validator("nickname", "driver_note")(_strip)
 
 
 class VehicleResponse(BaseModel):
     """Vehicle information response"""
+    model_config = ConfigDict(from_attributes=True)
+
     id: UUID
     qr_code_token: str
     nickname: Optional[str]
     driver_note: Optional[str] = None
     is_active: bool
     created_at: datetime
-    
-    # Auto-detected country from plate format
-    country_code: Optional[str] = None
-    country_name: Optional[str] = None
-    
-    model_config = ConfigDict(from_attributes=True)
-    
-    @field_serializer('id')
+    # Claimed with the activation code of a pre-printed sticker.
+    is_verified: bool = False
+    has_recovery_code: bool = False
+    # Owner only: people can report this car by typing its plate.
+    has_plate: bool = False
+    # "member": another driver shared the vehicle with this phone.
+    role: Literal["owner", "member"] = "owner"
+    # How many other phones get this vehicle's alerts (owners only see this).
+    shared_with: int = 0
+
+    @field_serializer("id")
     def serialize_id(self, id: UUID) -> str:
         return str(id)
+
+
+class VehicleCodeResponse(BaseModel):
+    """Shown once: only a hash of the code is stored."""
+    code: str
+    expires_at: Optional[datetime] = None
+
+
+class RedeemRequest(BaseModel):
+    """Any code the app or a sticker slip shows: activation, recovery or share."""
+    code: str = Field(..., min_length=12, max_length=32)
+
+
+class RedeemResponse(BaseModel):
+    kind: Literal["activated", "recovered", "joined"]
+    vehicle: VehicleResponse
+
+
+class PlateRequest(BaseModel):
+    """A plate as typed. No country rules: it only has to match what someone else types."""
+    plate: str = Field(..., max_length=20)
+
+    @field_validator("plate")
+    @classmethod
+    def _check(cls, v: str) -> str:
+        plate = normalize_code(v)
+        if not 4 <= len(plate) <= 11:
+            raise ValueError("Enter the whole number plate")
+        return plate
 
 
 class VehicleUpdateRequest(BaseModel):
@@ -68,10 +81,7 @@ class VehicleUpdateRequest(BaseModel):
     nickname: Optional[str] = Field(None, max_length=50)
     driver_note: Optional[str] = Field(None, max_length=80)
 
-    @field_validator("nickname", "driver_note")
-    @classmethod
-    def strip(cls, v: Optional[str]) -> Optional[str]:
-        return v.strip() if isinstance(v, str) else v
+    _strip = field_validator("nickname", "driver_note")(_strip)
 
 
 class VehicleQRResponse(BaseModel):

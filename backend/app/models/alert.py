@@ -69,7 +69,7 @@ class Alert(Base):
         default=AlertStatus.ACTIVE
     )
     
-    # Location where alert was created (approximate)
+    # Where the sender was, rounded to about 100 m (only if they chose to share it)
     latitude = Column(Float, nullable=True)
     longitude = Column(Float, nullable=True)
     
@@ -82,6 +82,8 @@ class Alert(Base):
     
     # Notification tracking
     notification_sent_at = Column(DateTime(timezone=True), nullable=True)
+    notification_channel = Column(String(10), nullable=True)  # push / email
+    notification_failed_at = Column(DateTime(timezone=True), nullable=True)
     acknowledged_at = Column(DateTime(timezone=True), nullable=True)
     resolved_at = Column(DateTime(timezone=True), nullable=True)
     
@@ -89,6 +91,9 @@ class Alert(Base):
     # the sender was told about.
     status_key = Column(String(64), nullable=True, unique=True)
     sender_notified_status = Column(String(20), nullable=True)
+
+    # Sent by typing a plate: the sender is never told what happened to it.
+    via_plate = Column(Boolean, nullable=False, default=False)
 
     # Abuse tracking
     is_flagged = Column(Boolean, default=False)
@@ -103,5 +108,17 @@ class Alert(Base):
     def is_expired(self) -> bool:
         return utcnow() > self.expires_at
     
+    @property
+    def delivery(self) -> str:
+        """
+        "emailed": no push could be sent, so the owner was emailed.
+        "sent": the push service accepted the message for the owner's phone.
+        "failed": nothing could be sent (notifications off, app removed, service error).
+        "pending": not known yet.
+        """
+        if self.notification_sent_at is not None:
+            return "emailed" if self.notification_channel == "email" else "sent"
+        return "failed" if self.notification_failed_at is not None else "pending"
+
     def __repr__(self):
         return f"<Alert {self.alert_type.value} for vehicle {str(self.vehicle_id)[:8]}...>"

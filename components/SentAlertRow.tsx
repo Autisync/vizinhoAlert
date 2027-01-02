@@ -1,6 +1,6 @@
 import React, { memo } from "react";
 import { View, Text } from "react-native";
-import { CheckCircle2, Clock, Navigation } from "lucide-react-native";
+import { BellOff, CheckCircle2, Clock, Navigation } from "lucide-react-native";
 import { SentAlert } from "@/types/alerts";
 import { normalizeAlertType } from "@/lib/constants/alertTypes";
 import { COLORS, FONT } from "@/components/ui";
@@ -12,9 +12,10 @@ function SentAlertRowInner({ alert }: { alert: SentAlert }) {
   const t = useT();
   const type = normalizeAlertType(alert.alert_type);
   const answered = alert.status === "acknowledged" || alert.status === "resolved";
-  const Icon = alert.status === "resolved" ? CheckCircle2 : alert.status === "acknowledged" ? Navigation : Clock;
+  const unreached = alert.status === "active" && alert.delivery === "failed";
+  const Icon = unreached ? BellOff : alert.status === "resolved" ? CheckCircle2 : alert.status === "acknowledged" ? Navigation : Clock;
   const statusText =
-    alert.status === "active" ? t("status.waiting") : t(`status.${alert.status}` as I18nKey);
+    unreached ? t("status.notNotified") : alert.status === "active" ? t("status.waiting") : t(`status.${alert.status}` as I18nKey);
 
   return (
     <View className="bg-card border border-border rounded-xl p-4 mb-3 flex-row items-center">
@@ -28,8 +29,8 @@ function SentAlertRowInner({ alert }: { alert: SentAlert }) {
         </Text>
       </View>
       <View className="flex-row items-center ml-3">
-        <Icon size={16} color={answered ? COLORS.ok : COLORS.muted} />
-        <Text className={`text-xs ml-1 ${answered ? "text-ok" : "text-muted"}`}>{statusText}</Text>
+        <Icon size={16} color={answered ? COLORS.ok : unreached ? COLORS.warning : COLORS.muted} />
+        <Text className={`text-xs ml-1 ${answered ? "text-ok" : unreached ? "text-warning" : "text-muted"}`}>{statusText}</Text>
       </View>
     </View>
   );

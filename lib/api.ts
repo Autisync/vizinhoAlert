@@ -1,7 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Platform } from "react-native";
 import * as Crypto from "expo-crypto";
-import { Alert, AlertReportReason, SentAlert, Vehicle, VehicleQR } from "@/types/alerts";
+import { Alert, AlertReportReason, BackupEmail, RedeemResult, SentAlert, Vehicle, VehicleQR } from "@/types/alerts";
 import { getLocale } from "@/lib/i18n";
 import { AlertType, normalizeAlertType } from "@/lib/constants/alertTypes";
 
@@ -54,7 +54,7 @@ async function readError(response: Response, fallback: string): Promise<string> 
   const detail = body?.detail;
   if (typeof detail === "string") return detail;
   if (Array.isArray(detail) && detail[0]?.msg) {
-    // Pydantic validation error: "Value error, Invalid license plate format: ..."
+    // Pydantic validation error: "Value error, ..."
     return String(detail[0].msg).replace(/^Value error, /, "");
   }
   if (response.status === 429) return "Too many requests. Please wait a moment and try again.";
@@ -95,11 +95,7 @@ export async function getDeviceUuid(): Promise<string | null> {
 }
 
 // Auth: Register device and get JWT
-export async function registerDevice(
-  deviceId: string,
-  latitude?: number,
-  longitude?: number
-): Promise<{ access_token: string; device_uuid: string }> {
+export async function registerDevice(deviceId: string): Promise<{ access_token: string; device_uuid: string }> {
   checkMixedContent();
   
   try {
@@ -110,8 +106,6 @@ export async function registerDevice(
       },
       body: JSON.stringify({
         device_id: deviceId,
-        latitude: latitude ?? null,
-        longitude: longitude ?? null,
         locale: getLocale(),
       }),
     });
@@ -145,10 +139,7 @@ export async function registerDevice(
 let sessionRefreshed = false;
 let inFlightRegistration: Promise<string> | null = null;
 
-export async function ensureAuthenticated(
-  latitude?: number,
-  longitude?: number
-): Promise<string> {
+export async function ensureAuthenticated(): Promise<string> {
   const token = await getJwtToken();
   if (token && sessionRefreshed) return token;
 
@@ -156,7 +147,7 @@ export async function ensureAuthenticated(
     inFlightRegistration = (async () => {
       try {
         const deviceId = await getOrCreateDeviceId();
-        const result = await registerDevice(deviceId, latitude, longitude);
+        const result = await registerDevice(deviceId);
         sessionRefreshed = true;
         return result.access_token;
       } catch (error) {
@@ -240,6 +231,11 @@ export async function fetchSentAlerts(): Promise<SentAlert[]> {
   return data.alerts || [];
 }
 
+/** About 100 m, so the exact spot never leaves the phone. */
+function roundPosition(value?: number | null): number | null {
+  return value == null ? null : Math.round(value * 1000) / 1000;
+}
+
 export async function createAlert(
   vehicleQrToken: string,
   alertType: AlertType | string,
@@ -253,8 +249,8 @@ export async function createAlert(
   const payload = {
     vehicle_qr_token: vehicleQrToken,
     alert_type: normalizedAlertType,
-    latitude: latitude ?? null,
-    longitude: longitude ?? null,
+    latitude: roundPosition(latitude),
+    longitude: roundPosition(longitude),
   };
   
   // Log payload in dev mode (without sensitive data)
@@ -281,6 +277,27 @@ export async function createAlert(
   return response.json();
 }
 
+/** The sticker behind the short code printed on it. Null: no car has that code. */
+export async function findByCode(code: string): Promise<string | null> {
+  const response = await authFetch("/alerts/find-code", { method: "POST", body: JSON.stringify({ code }) });
+  if (response.status === 404) return null;
+  if (!response.ok) {
+    throw new Error(await readError(response, "Couldn't check the code"));
+  }
+  return (await response.json()).qr_code_token;
+}
+
+/** The API never says whether the plate is registered. */
+export async function alertByPlate(plate: string, alertType: AlertType): Promise<void> {
+  const response = await authFetch("/alerts/by-plate", {
+    method: "POST",
+    body: JSON.stringify({ plate, alert_type: alertType }),
+  });
+  if (!response.ok) {
+    throw new Error(await readError(response, "Couldn't send the alert"));
+  }
+}
+
 // Vehicles API
 export async function fetchMyVehicles(): Promise<Vehicle[]> {
   const response = await authFetch("/vehicles");
@@ -292,16 +309,10 @@ export async function fetchMyVehicles(): Promise<Vehicle[]> {
   return response.json();
 }
 
-export async function registerVehicle(
-  vehicleId: string,
-  nickname?: string
-): Promise<Vehicle> {
+export async function registerVehicle(nickname?: string, driverNote?: string): Promise<Vehicle> {
   const response = await authFetch("/vehicles", {
     method: "POST",
-    body: JSON.stringify({
-      vehicle_id: vehicleId,
-      nickname,
-    }),
+    body: JSON.stringify({ nickname, driver_note: driverNote }),
   });
 
   if (!response.ok) {
@@ -310,6 +321,63 @@ export async function registerVehicle(
 
   return response.json();
 }
+
+/**
+ * Make a new code for a vehicle (replaces any earlier one). The API only returns it here.
+ * "recovery" moves the vehicle to another phone; "share" lets one more phone in, once, within 24 h.
+ */
+export async function createVehicleCode(vehicleId: string, kind: "recovery" | "share"): Promise<string> {
+  const response = await authFetch(`/vehicles/${vehicleId}/${kind}-code`, { method: "POST" });
+  if (!response.ok) {
+    throw new Error(await readError(response, "Couldn't create a code"));
+  }
+  return (await response.json()).code;
+}
+
+/** Use an activation, recovery or share code. Null: no such code. */
+export async function redeemCode(code: string): Promise<RedeemResult | null> {
+  const response = await authFetch("/vehicles/redeem", { method: "POST", body: JSON.stringify({ code }) });
+  if (response.status === 404) return null;
+  if (!response.ok) {
+    throw new Error(await readError(response, "Couldn't use the code"));
+  }
+  return response.json();
+}
+
+/** Owner of a verified sticker: let people report the car by plate. Null removes it. */
+export async function setPlate(vehicleId: string, plate: string | null): Promise<Vehicle> {
+  const response = await authFetch(`/vehicles/${vehicleId}/plate`, {
+    method: plate ? "PUT" : "DELETE",
+    body: plate ? JSON.stringify({ plate }) : undefined,
+  });
+  if (!response.ok) {
+    throw new Error(await readError(response, "Couldn't save the plate"));
+  }
+  return response.json();
+}
+
+/** Owner: every other phone stops getting this vehicle's alerts. */
+export async function stopSharing(vehicleId: string): Promise<void> {
+  const response = await authFetch(`/vehicles/${vehicleId}/members`, { method: "DELETE" });
+  if (!response.ok) {
+    throw new Error(await readError(response, "Couldn't stop sharing"));
+  }
+}
+
+// Backup email, used when no push can be sent
+async function emailRequest(path: string, method: string, body?: object): Promise<BackupEmail> {
+  const response = await authFetch(path, { method, body: body ? JSON.stringify(body) : undefined });
+  if (!response.ok) {
+    throw new Error(await readError(response, "Couldn't update the email"));
+  }
+  return response.json();
+}
+
+export const fetchBackupEmail = () => emailRequest("/auth/me", "GET");
+/** Sends a six-digit code to the address; it isn't used until verifyBackupEmail. */
+export const setBackupEmail = (email: string) => emailRequest("/auth/me/email", "PUT", { email });
+export const verifyBackupEmail = (code: string) => emailRequest("/auth/me/email/verify", "POST", { code });
+export const removeBackupEmail = () => emailRequest("/auth/me/email", "DELETE");
 
 export async function updateVehicle(
   vehicleId: string,
@@ -394,26 +462,6 @@ export async function deleteMyData(): Promise<void> {
     DEVICE_UUID_KEY,
     PUSH_TOKEN_REGISTERED_KEY,
   ]);
-}
-
-// Update device location
-export async function updateDeviceLocation(
-  latitude: number,
-  longitude: number,
-  alertRadiusKm?: number
-): Promise<void> {
-  const response = await authFetch("/auth/me", {
-    method: "PATCH",
-    body: JSON.stringify({
-      latitude,
-      longitude,
-      alert_radius_km: alertRadiusKm,
-    }),
-  });
-
-  if (!response.ok) {
-    throw new Error(await readError(response, "Couldn't update location"));
-  }
 }
 
 // Push notifications API

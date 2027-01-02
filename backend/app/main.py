@@ -15,6 +15,7 @@ from app.core.config import settings
 from app.core.database import async_session_maker, init_db
 from app.core.rate_limiter import limiter
 from app.services.cleanup_service import cleanup_loop
+from app.web.admin import router as admin_router
 from app.web.routes import render_home, router as web_router
 
 
@@ -55,7 +56,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.allowed_origins_list,
     allow_credentials=False,  # bearer tokens, no cookies
-    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "Accept", "Origin", "X-Requested-With"],
     expose_headers=["Content-Length", "Content-Type", "Retry-After"],
 )
@@ -73,6 +74,7 @@ async def global_exception_handler(request: Request, exc: Exception):
 app.include_router(api_router, prefix="/api/v1")
 # Web scan page: https://<host>/vehicle/<token>, opened from the sticker's QR code.
 app.include_router(web_router)
+app.include_router(admin_router)
 
 
 @app.get("/")
@@ -84,5 +86,5 @@ async def root(request: Request, lang: str | None = None):
         "service": "VizinhoAlert API",
         "version": __version__,
         "status": "operational",
-        "privacy": "GDPR compliant",
+        "privacy": "/privacy",
     }

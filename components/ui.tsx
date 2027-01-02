@@ -2,7 +2,7 @@
  * Small shared building blocks so every screen looks and behaves the same.
  */
 import React from "react";
-import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, Text, View, TextInput } from "react-native";
 import type { LucideIcon } from "lucide-react-native";
 
 export const COLORS = {
@@ -164,6 +164,41 @@ export function SegmentedControl<T extends string>({
           </Pressable>
         );
       })}
+    </View>
+  );
+}
+
+export function Field({
+  label,
+  help,
+  error,
+  ...input
+}: React.ComponentProps<typeof TextInput> & { label: string; help?: string; error?: string | null }) {
+  return (
+    <View className="mb-4">
+      <Text className="text-foreground text-sm font-medium mb-2">{label}</Text>
+      <TextInput
+        placeholderTextColor={COLORS.muted}
+        className={`bg-card rounded-lg px-4 py-3 text-foreground text-base ${error ? "border border-urgent" : ""}`}
+        accessibilityLabel={label}
+        {...input}
+      />
+      {error ? (
+        <Text className="text-urgent text-xs mt-2">{error}</Text>
+      ) : help ? (
+        <Text className="text-muted text-xs mt-2">{help}</Text>
+      ) : null}
+    </View>
+  );
+}
+
+export function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <View className="mb-8">
+      <Text className="text-foreground text-lg font-semibold mb-4" style={FONT.bold}>
+        {title}
+      </Text>
+      {children}
     </View>
   );
 }

@@ -5,12 +5,16 @@ Privacy-first community car alert system API for European communities.
 ## Features
 
 - **Device-based Authentication**: Anonymous JWT tokens, no personal data required
-- **Vehicle Registration**: Hashed vehicle identifiers (license plates never stored)
+- **Vehicle Registration**: The plate is optional and only kept scrambled
+- **Short Codes**: Printed on the sticker for people who can't scan it
+- **Sticker Admin**: `/admin`, one shared password
+- **Verified Stickers**: Pre-printed stickers claimed with a one-time activation code
+- **Shared Vehicles**: Several phones can get one vehicle's alerts
 - **QR Code Generation**: Unique QR codes for each registered vehicle
 - **Alert System**: Predefined alert types only (no free text)
-- **Push Notifications**: Expo/Firebase push notification support
+- **Push Notifications**: Expo push, with an optional email when no push can be sent
 - **Rate Limiting**: Per-device rate limits to prevent abuse
-- **GDPR Compliant**: Auto-deletion, data minimization, right to erasure
+- **Privacy**: Policy at `/privacy`, automatic deletion, erasure on request
 
 ## Tech Stack
 
@@ -39,21 +43,25 @@ backend/
 │   │   ├── clock.py           # Timezone-aware utcnow()
 │   │   ├── database.py        # DB connection
 │   │   ├── security.py        # JWT + hashing
-│   │   ├── plate_validation.py # Plate rules (GB, IE, EU)
 │   │   └── rate_limiter.py    # Rate limiting, trusted-proxy client IP
 │   ├── models/
 │   │   ├── device.py
 │   │   ├── vehicle.py
+│   │   ├── vehicle_member.py  # Other drivers of a vehicle
+│   │   ├── sticker.py         # Pre-printed stickers
 │   │   ├── alert.py
 │   │   └── push_token.py
 │   ├── schemas/               # Pydantic models
 │   ├── services/
 │   │   ├── qr_service.py
 │   │   ├── push_service.py    # Expo push + per-ticket error handling
+│   │   ├── email_service.py   # Backup email over SMTP
 │   │   └── cleanup_service.py # Retention job (runs inside the API)
+│   ├── tools/make_stickers.py # Batch of pre-printed stickers (PDF)
+│   ├── web/                   # Scan page, landing page, privacy policy
 │   └── main.py
 ├── migrations/
-│   └── 001_initial_schema.sql
+│   └── NNN_*.sql              # Applied in order at start-up
 ├── tests/
 ├── requirements.txt
 ├── requirements-dev.txt
@@ -105,18 +113,23 @@ uvicorn app.main:app --reload
 ### Authentication
 - `POST /api/v1/auth/register` - Register device (anonymous)
 - `GET /api/v1/auth/me` - Get device info
-- `PATCH /api/v1/auth/me` - Update location/radius
+- `PATCH /api/v1/auth/me` - Update language/radius
+- `PUT /api/v1/auth/me/email` - `{"email": "..."}` sends a six-digit code (15 minutes; ten wrong tries block new codes for a day); `POST .../verify` `{"code": "123456"}` confirms it; `DELETE` removes the address
 - `DELETE /api/v1/auth/me` - Delete device (GDPR erasure)
 
 ### Vehicles
 - `POST /api/v1/vehicles` - Register vehicle
-- `GET /api/v1/vehicles` - List my vehicles
+- `GET /api/v1/vehicles` - List the vehicles this phone owns or shares (`role`)
 - `GET /api/v1/vehicles/{id}` - Get vehicle
 - `GET /api/v1/vehicles/{id}/qr` - Generate QR code
-- `DELETE /api/v1/vehicles/{id}` - Delete vehicle
+- `DELETE /api/v1/vehicles/{id}` - Delete the vehicle; for a driver it was shared with, leave it
+- `POST /api/v1/vehicles/{id}/recovery-code` - Make a recovery code (shown once, replaces the earlier one; only a hash is stored)
+- `POST /api/v1/vehicles/{id}/share-code` - Make a code that lets one more phone in (once, within 24 hours)
+- `DELETE /api/v1/vehicles/{id}/members` - Owner: stop sharing
+- `POST /api/v1/vehicles/redeem` - `{"code": "XXXX-XXXX-XXXX"}` uses any code; `kind` says what it did: `activated` (pre-printed sticker), `recovered` (vehicle, sticker and alerts moved to this phone) or `joined` (shared vehicle)
 
 ### Alerts
-- `POST /api/v1/alerts` - Create alert (scan QR)
+- `POST /api/v1/alerts` - Create alert (scan QR). `delivery` is `sent` (the push service accepted it), `emailed` (no push could be sent, so the owner got an email), `failed` (neither worked) or `pending` (no answer within 4 s; `/alerts/sent` has the later result)
 - `GET /api/v1/alerts` - List alerts for my vehicles
 - `GET /api/v1/alerts/{id}` - Get alert details
 - `POST /api/v1/alerts/{id}/acknowledge` - Owner: "On my way"
@@ -129,10 +142,17 @@ uvicorn app.main:app --reload
 ### Vehicles: note for people who scan
 - `PATCH /api/v1/vehicles/{id}` - `{"nickname": "...", "driver_note": "Back in 10 min"}` (empty string clears)
 
+### When the QR can't be scanned
+- `POST /api/v1/alerts/find-code` - `{"code": "K7M4QX"}` returns the sticker's `qr_code_token`
+- `POST /api/v1/alerts/by-plate` - `{"plate": "AA-00-AA", "alert_type": "lights_on"}` always answers 202, so nobody can test which plates are registered. No position, delivery or answer is shared
+- `PUT` / `DELETE /api/v1/vehicles/{id}/plate` - Owner of a verified sticker: add or remove the plate
+- `GET /vehicle/find`, `POST /vehicle/find/alert` - The same on the website
+
 ### Web scan page (no app needed)
 - `GET /vehicle/{qr_token}` - The page a phone camera opens from the sticker, in Portuguese or English (`?lang=pt|en`, else the browser's language)
 - `POST /vehicle/{qr_token}/alert` - `{"alert_type": "lights_on", "latitude"?: 38.7, "longitude"?: -9.1}`; the browser gets an anonymous cookie device, so cooldowns, hourly limits and bans apply; 6 per hour per IP
-- `GET /vehicle/status/{status_key}` - What the owner answered, for the sender's page only
+- `GET /vehicle/status/{status_key}` - Whether a push could be sent (`delivery`) and what the owner answered, for the sender's page only
+- `GET /privacy` - Privacy policy
 - `GET /` - Landing page for browsers (JSON for API clients)
 
 ### Push Notifications
@@ -206,10 +226,36 @@ if (pushToken) {
 4. Backend sends notification via `https://exp.host/--/api/v2/push/send`
 5. User B receives push notification on their device
 
-## Privacy & GDPR Compliance
+## Pre-printed stickers
 
-1. **No Personal Data**: Only device UUIDs and hashed vehicle IDs stored
-2. **One-Way Hashing**: Vehicle identifiers cannot be reversed
+Set `ADMIN_PASSWORD` in `.env` (16+ characters, random: `openssl rand -base64 24`) and open `https://vizinhoalert.eu/admin`
+to make batches, see which stickers are in use, replace a lost activation code or cancel a
+sticker. Changing the password signs everyone out. The page never shows who owns a car.
+Sign-ins, wrong passwords and every change are written to the API's log.
+The overview refreshes itself every 30 seconds; its days follow Lisbon time.
+
+Larger batches can be made on the server:
+
+```bash
+docker exec backend-api-1 python -m app.tools.make_stickers --count 40 --batch garage-1 --out /tmp/stickers.pdf
+docker cp backend-api-1:/tmp/stickers.pdf .
+docker exec backend-api-1 rm /tmp/stickers.pdf
+```
+
+The PDF has four stickers per A4 page, each above a slip with its activation code. Give
+the slip to the owner; never stick it on the car. Activating proves someone holds the
+slip, not that they legally own the car. The database only keeps hashes of the codes, so a
+lost code can't be looked up, only replaced.
+
+## Privacy
+
+The data we keep makes this a service that processes personal data (random phone IDs count
+as personal data under the GDPR). `/privacy` is the policy. Autisync's company details
+are the defaults of `PRIVACY_CONTROLLER` and `PRIVACY_EMAIL`. Autisync is registered in Angola,
+so it also needs a representative in the EU (GDPR article 27), named on that page.
+
+1. **Not collected**: Names, phone numbers. A plate is optional
+2. **Hashed**: Phone identifiers, plates and every code (peppered SHA-256)
 3. **Auto-Deletion** (runs inside the API every `CLEANUP_INTERVAL_MINUTES`): alerts after 30 days; phones with no vehicles 90 days after they were last seen; phones that own a vehicle after 365 days without opening the app (the app checks in on every launch)
 4. **Right to Erasure**: DELETE /auth/me removes all data
 5. **Data Minimization**: Only essential data collected
@@ -220,7 +266,12 @@ if (pushToken) {
 | What | Limit |
 |------|-------|
 | POST /auth/register | 20/minute per IP |
-| POST /vehicles | 10/minute per IP, 5 vehicles per phone |
+| POST /vehicles | 10/minute per IP, 5 vehicles per phone (owned and shared) |
+| POST /vehicles/redeem | 5/minute and 20/hour per IP |
+| Looking up a short code | 10/minute and 60/hour per IP |
+| Alerts by plate | 10/hour (app) or 5/hour (web) per IP |
+| /admin sign-in | 5/minute and 20/hour per IP |
+| Phones sharing one vehicle | 5, plus the owner |
 | POST /alerts | 30/minute per IP |
 | Alerts from one phone | `RATE_LIMIT_ALERTS_PER_HOUR` (10) per hour |
 | Same phone, same vehicle | one alert per `ALERT_COOLDOWN_MINUTES` (15) |
@@ -246,6 +297,9 @@ See `.env.example` for the full list. The important ones:
 | TRUSTED_PROXIES | Networks whose proxy headers are believed | loopback + private ranges |
 | EXPO_ACCESS_TOKEN | Only with Expo "enhanced push security" | empty |
 | CLEANUP_INTERVAL_MINUTES | Retention job interval, 0 = off | 60 |
+| PRIVACY_CONTROLLER / PRIVACY_EMAIL | Who is legally responsible and where to write; shown on /privacy | Autisync |
+| ADMIN_PASSWORD | Turns on /admin; 16+ characters | empty (off) |
+| SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, SMTP_FROM | Backup email; off while host or sender is empty | empty, 587 |
 | QR_CODE_BASE_URL | Base URL printed in the QR stickers | https://vizinhoalert.eu/vehicle |
 
 ## Database migrations
@@ -282,46 +336,6 @@ pytest                                         # unit tests
 TEST_DATABASE_URL=postgresql+asyncpg://postgres@localhost:5432/vizinhoalert_test pytest   # + API tests on a throwaway database
 ```
 
-## License Plate Validation
-
-VizinhoAlert validates license plates for GB, Ireland, and major EU countries before registration.
-
-### Supported Formats
-
-| Country | Code | Format | Example | Input with separators |
-|---------|------|--------|---------|----------------------|
-| 🇬🇧 Great Britain | GB | AA12AAA | AB12CDE | `AB 12 CDE` or `AB-12-CDE` |
-| 🇮🇪 Ireland | IE | 12D12345 | 12D12345 | `12-D-12345` |
-| 🇵🇹 Portugal | PT | 12AA34 | 12AA34 | `12-AA-34` |
-| 🇪🇸 Spain | ES | 1234ABC | 1234ABC | `1234 ABC` |
-| 🇫🇷 France | FR | AA123AA | AA123AA | `AA-123-AA` |
-| 🇩🇪 Germany | DE | BAB1234 | BAB1234 | `B-AB 1234` |
-| 🇮🇹 Italy | IT | AB123CD | AB123CD | `AB 123 CD` |
-| 🇳🇱 Netherlands | NL | AB12CD | AB12CD | `AB-12-CD` |
-| 🇧🇪 Belgium | BE | 1ABC123 | 1ABC123 | `1-ABC-123` |
-| 🇨🇭 Switzerland | CH | ZH123456 | ZH123456 | `ZH 123456` |
-| 🇦🇹 Austria | AT | W12345A | W12345A | `W 12345 A` |
-| 🇸🇪 Sweden | SE | ABC12D | ABC12D | `ABC 12D` |
-| 🇳🇴 Norway | NO | AB12345 | AB12345 | `AB 12345` |
-| 🇩🇰 Denmark | DK | AB12345 | AB12345 | `AB 12345` |
-| 🇵🇱 Poland | PL | WA12345 | WA12345 | `WA 12345` |
-
-### Normalization
-
-All plates are automatically normalized before validation:
-- Converted to **UPPERCASE**
-- Whitespace **trimmed**
-- Spaces, dashes, dots, underscores **removed**
-
-Example: `"ab-12 cde"` → `"AB12CDE"`
-
-### Privacy
-
-**Raw license plates are NEVER stored.** Only a SHA-256 hash is saved:
-- Consistent hashing regardless of input format
-- One-way hash (cannot be reversed)
-- Privacy-first design
-
 ## Developer Testing
 
 ### Quick Test with curl
@@ -330,7 +344,7 @@ Example: `"ab-12 cde"` → `"AB12CDE"`
 ```bash
 curl -X POST http://localhost:8000/api/v1/auth/register \
   -H "Content-Type: application/json" \
-  -d '{"device_id": "test-device-abc123def456", "latitude": null, "longitude": null}'
+  -d '{"device_id": "test-device-abc123def456"}'
 ```
 
 Response:
@@ -349,10 +363,10 @@ export TOKEN="eyJhbGciOiJIUzI1NiIs..."  # from step 1
 curl -X POST http://localhost:8000/api/v1/vehicles \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer $TOKEN" \
-  -d '{"vehicle_id": "AB 12-CDE", "nickname": "My Car"}'
+  -d '{"nickname": "My Car"}'
 ```
 
-Response (note: plate normalized, country auto-detected):
+Response:
 ```json
 {
   "id": "123e4567-e89b-12d3-a456-426614174000",
@@ -360,38 +374,23 @@ Response (note: plate normalized, country auto-detected):
   "nickname": "My Car",
   "is_active": true,
   "created_at": "2024-01-15T10:30:00Z",
-  "country_code": "GB",
-  "country_name": "Great Britain (DVLA)"
+  "is_verified": false,
+  "role": "owner"
 }
 ```
 
-**3. Test invalid plate (should return 422):**
-```bash
-curl -X POST http://localhost:8000/api/v1/vehicles \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer $TOKEN" \
-  -d '{"vehicle_id": "INVALID123456", "nickname": "Test"}'
-```
-
-Response:
-```json
-{
-  "detail": [{"msg": "Value error, Invalid license plate format: too long", ...}]
-}
-```
-
-**4. List vehicles:**
+**3. List vehicles:**
 ```bash
 curl http://localhost:8000/api/v1/vehicles \
   -H "Authorization: Bearer $TOKEN"
 ```
 
-**5. Health check:**
+**4. Health check:**
 ```bash
 curl http://localhost:8000/api/v1/health
 ```
 
-**6. Create alert (test uppercase alert_type normalization):**
+**5. Create alert (test uppercase alert_type normalization):**
 ```bash
 # Get QR token from a vehicle first
 QR_TOKEN=$(curl -s http://localhost:8000/api/v1/vehicles \
@@ -414,14 +413,14 @@ Response (note: alert_type normalized to lowercase):
 {
   "id": "...",
   "alert_type": "lights_on",
-  "latitude": 51.5074,
-  "longitude": -0.1278,
+  "latitude": 51.507,
+  "longitude": -0.128,
   "created_at": "...",
   "expires_at": "..."
 }
 ```
 
-**7. Test rate limiting (should return 429 after limit):**
+**6. Test rate limiting (should return 429 after limit):**
 ```bash
 # Hit the endpoint repeatedly to trigger rate limit
 for i in {1..25}; do
@@ -453,36 +452,12 @@ curl -X POST https://api.vizinhoalert.eu/api/v1/alerts \
 # Should work and return alert_type: "lights_on"
 ```
 
-### 2. License Plate Validation
-```bash
-# Valid GB plate (with separators)
-curl -X POST https://api.vizinhoalert.eu/api/v1/vehicles \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer $TOKEN" \
-  -d '{"vehicle_id": "AB 12 CDE"}'
-# Response: country_code: "GB"
-
-# Valid Portugal plate
-curl -X POST https://api.vizinhoalert.eu/api/v1/vehicles \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer $TOKEN" \
-  -d '{"vehicle_id": "12-AA-34"}'
-# Response: country_code: "PT"
-
-# Invalid plate (should return 422)
-curl -X POST https://api.vizinhoalert.eu/api/v1/vehicles \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer $TOKEN" \
-  -d '{"vehicle_id": "INVALID"}'
-# Response: 422 with validation error
-```
-
-### 3. Web HTTPS Enforcement
+### 2. Web HTTPS Enforcement
 Open browser console on web and check:
 - No "Mixed content" warnings
 - API_BASE_URL uses `https://`
 
-### 4. Rate Limiting
+### 3. Rate Limiting
 ```bash
 # Rapidly call endpoint to trigger limit
 for i in {1..30}; do
@@ -494,7 +469,7 @@ done
 # Should see 429 responses after ~20 requests
 ```
 
-### 5. Run Backend Tests
+### 4. Run Backend Tests
 ```bash
 cd backend
 pip install -r requirements-dev.txt

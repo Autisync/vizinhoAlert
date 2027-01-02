@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { View, Text, Pressable, Alert as RNAlert, Linking } from "react-native";
+import { View, Text, Pressable, Alert as RNAlert, Linking, ScrollView } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { CameraView, useCameraPermissions } from "expo-camera";
@@ -9,11 +9,13 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { X, Camera } from "lucide-react-native";
 
 import { AlertType } from "@/lib/constants/alertTypes";
-import { createAlert } from "@/lib/api";
+import { alertByPlate, createAlert, findByCode } from "@/lib/api";
+import { SHORT_CODE_LENGTH, isPlausiblePlate, normalizeCode } from "@/lib/code";
+import type { AlertDelivery } from "@/types/alerts";
 import { extractQrToken } from "@/lib/qrToken";
 import { AlertTypeSelectorModal } from "@/components/AlertTypeSelectorModal";
 import { BroadcastSuccessModal } from "@/components/BroadcastSuccessModal";
-import { Button, COLORS, FONT } from "@/components/ui";
+import { Button, COLORS, Field, FONT } from "@/components/ui";
 import { useT } from "@/lib/i18n";
 
 const SHARE_LOCATION_KEY = "@vizinhoalert:share_location";
@@ -45,8 +47,16 @@ export default function ScanScreen() {
   const [pickerVisible, setPickerVisible] = useState(false);
   const [successVisible, setSuccessVisible] = useState(false);
   const [sentType, setSentType] = useState<AlertType | null>(null);
+  const [delivery, setDelivery] = useState<AlertDelivery | "plate">("pending");
   const [sending, setSending] = useState(false);
   const [shareLocation, setShareLocation] = useState(false);
+  // Typing the sticker's short code, or a plate, instead of scanning
+  const [manual, setManual] = useState(false);
+  const [code, setCode] = useState("");
+  const [codeErr, setCodeErr] = useState<string | null>(null);
+  const [finding, setFinding] = useState(false);
+  const [plate, setPlateText] = useState("");
+  const [byPlate, setByPlate] = useState(false);
 
   useEffect(() => {
     AsyncStorage.getItem(SHARE_LOCATION_KEY).then((v) => setShareLocation(v === "true")).catch(() => {});
@@ -71,6 +81,25 @@ export default function ScanScreen() {
   const reset = () => {
     scannedRef.current = false;
     setScannedToken(null);
+    setByPlate(false);
+  };
+
+  const findCode = async () => {
+    setFinding(true);
+    try {
+      const token = await findByCode(code);
+      if (token) openPicker(token);
+      else setCodeErr(t("scan.codeWrong"));
+    } catch (error: any) {
+      RNAlert.alert(t("scan.codeFailed"), error?.message ?? t("common.tryAgain"));
+    } finally {
+      setFinding(false);
+    }
+  };
+
+  const reportPlate = () => {
+    setByPlate(true);
+    setPickerVisible(true);
   };
 
   const handleBarCodeScanned = ({ data }: { data: string }) => {
@@ -91,12 +120,24 @@ export default function ScanScreen() {
   };
 
   const handleSelect = async (type: AlertType) => {
-    if (!scannedToken || sending) return;
+    if (sending || !(byPlate || scannedToken)) return;
     setSending(true);
     try {
+      if (byPlate) {
+        await alertByPlate(plate, type);
+        setDelivery("plate");
+        setSentType(type);
+        setPickerVisible(false);
+        setSuccessVisible(true);
+        return;
+      }
+      if (!scannedToken) return;
       const where = shareLocation ? await approximatePosition() : null;
-      await createAlert(scannedToken, type, where?.latitude, where?.longitude);
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      const alert = await createAlert(scannedToken, type, where?.latitude, where?.longitude);
+      Haptics.notificationAsync(
+        alert.delivery === "failed" ? Haptics.NotificationFeedbackType.Warning : Haptics.NotificationFeedbackType.Success
+      ).catch(() => {});
+      setDelivery(alert.delivery ?? "pending");
       setSentType(type);
       setPickerVisible(false);
       setSuccessVisible(true);
@@ -118,8 +159,79 @@ export default function ScanScreen() {
 
   const closeSuccess = () => {
     setSuccessVisible(false);
-    router.replace({ pathname: "/", params: { tab: "sent" } });
+    // A plate alert isn't listed under Sent: that would show the plate is registered.
+    if (delivery === "plate") router.replace("/");
+    else router.replace({ pathname: "/", params: { tab: "sent" } });
   };
+
+  const modals = (
+    <>
+      <AlertTypeSelectorModal
+        visible={pickerVisible}
+        onClose={closePicker}
+        onSelectType={handleSelect}
+        shareLocation={shareLocation}
+        onShareLocationChange={byPlate ? undefined : changeShareLocation}
+        sending={sending}
+      />
+      <BroadcastSuccessModal visible={successVisible} onClose={closeSuccess} alertType={sentType} delivery={delivery} />
+    </>
+  );
+
+  if (manual) {
+    return (
+      <SafeAreaView className="flex-1 bg-background">
+        <ScrollView contentContainerStyle={{ padding: 24 }} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+          <View className="flex-row items-center justify-between mb-6">
+            <Text className="text-foreground text-2xl font-bold flex-1" style={FONT.bold}>
+              {t("scan.manual")}
+            </Text>
+            <Pressable
+              onPress={() => setManual(false)}
+              accessibilityRole="button"
+              accessibilityLabel={t("scan.back")}
+              className="w-11 h-11 rounded-full bg-border items-center justify-center"
+            >
+              <X size={20} color={COLORS.foreground} />
+            </Pressable>
+          </View>
+          <Field
+            label={t("scan.code")}
+            help={t("scan.codeHelp")}
+            error={codeErr}
+            value={code}
+            onChangeText={(text) => {
+              setCode(text.toUpperCase());
+              setCodeErr(null);
+            }}
+            placeholder="K7M 4QX"
+            autoCapitalize="characters"
+            autoCorrect={false}
+            maxLength={9}
+          />
+          <Button
+            label={t("vehicles.codeAction")}
+            onPress={findCode}
+            busy={finding}
+            disabled={normalizeCode(code).length !== SHORT_CODE_LENGTH}
+          />
+          <View className="h-10" />
+          <Field
+            label={t("vehicles.plate")}
+            help={t("scan.plateHelp")}
+            value={plate}
+            onChangeText={(text) => setPlateText(text.toUpperCase())}
+            placeholder="AA-00-AA"
+            autoCapitalize="characters"
+            autoCorrect={false}
+            maxLength={14}
+          />
+          <Button label={t("scan.plateAction")} variant="secondary" onPress={reportPlate} disabled={!isPlausiblePlate(plate)} />
+        </ScrollView>
+        {modals}
+      </SafeAreaView>
+    );
+  }
 
   if (!permission) {
     return <SafeAreaView className="flex-1 bg-background" />;
@@ -142,6 +254,9 @@ export default function ScanScreen() {
             <Button label={t("scan.cameraSettings")} onPress={() => Linking.openSettings()} />
           )}
         </View>
+        <Pressable onPress={() => setManual(true)} className="py-3" accessibilityRole="button">
+          <Text className="text-info text-base">{t("scan.manual")}</Text>
+        </Pressable>
         <Pressable onPress={() => router.back()} className="py-3" accessibilityRole="button">
           <Text className="text-muted text-base">{t("scan.back")}</Text>
         </Pressable>
@@ -184,23 +299,22 @@ export default function ScanScreen() {
             <Text className="text-white/80 text-sm mt-4 text-center">{t("scan.frame")}</Text>
           </View>
 
-          <View className="px-6 pb-8" pointerEvents="none">
-            <View className="bg-black/60 rounded-xl p-4">
+          <View className="px-6 pb-8" pointerEvents="box-none">
+            <Pressable
+              onPress={() => setManual(true)}
+              accessibilityRole="button"
+              className="bg-black/60 rounded-xl p-4 mb-3 items-center"
+            >
+              <Text className="text-info text-base">{t("scan.manual")}</Text>
+            </Pressable>
+            <View className="bg-black/60 rounded-xl p-4" pointerEvents="none">
               <Text className="text-white/90 text-sm text-center">{t("scan.privacy")}</Text>
             </View>
           </View>
         </SafeAreaView>
       </View>
 
-      <AlertTypeSelectorModal
-        visible={pickerVisible}
-        onClose={closePicker}
-        onSelectType={handleSelect}
-        shareLocation={shareLocation}
-        onShareLocationChange={changeShareLocation}
-        sending={sending}
-      />
-      <BroadcastSuccessModal visible={successVisible} onClose={closeSuccess} alertType={sentType} />
+      {modals}
     </View>
   );
 }

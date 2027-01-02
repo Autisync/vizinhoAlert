@@ -1,11 +1,27 @@
 import enum
 from datetime import datetime
-from typing import List, Optional
+from typing import List, Literal, Optional
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator
 
 from app.models.alert import AlertStatus, AlertType
+
+# Did the owner's phone get a push? See Alert.delivery.
+AlertDelivery = Literal["pending", "sent", "emailed", "failed"]
+
+
+def round_position(value: Optional[float]) -> Optional[float]:
+    """Three decimals, about 100 m: enough to recognise the street, not the exact spot."""
+    return None if value is None else round(value, 3)
+
+
+class FindCodeRequest(BaseModel):
+    code: str = Field(..., max_length=20)
+
+
+class FindCodeResponse(BaseModel):
+    qr_code_token: str
 
 
 class AlertCreateRequest(BaseModel):
@@ -15,6 +31,8 @@ class AlertCreateRequest(BaseModel):
     # Optional: a sender who refuses location can still alert.
     latitude: Optional[float] = Field(None, ge=-90, le=90)
     longitude: Optional[float] = Field(None, ge=-180, le=180)
+
+    _round = field_validator("latitude", "longitude")(round_position)
 
     @field_validator("alert_type", mode="before")
     @classmethod
@@ -47,6 +65,9 @@ class AlertResponse(BaseModel):
     created_at: datetime
     expires_at: datetime
     notification_sent_at: Optional[datetime] = None
+    # Reported by plate: the sender won't see the owner's answer.
+    via_plate: bool = False
+    delivery: AlertDelivery = "pending"
     acknowledged_at: Optional[datetime] = None
     resolved_at: Optional[datetime] = None
     is_flagged: bool = False
@@ -72,6 +93,7 @@ class SentAlert(BaseModel):
     acknowledged_at: Optional[datetime] = None
     resolved_at: Optional[datetime] = None
     vehicle_nickname: Optional[str] = None
+    delivery: AlertDelivery = "pending"
 
     @field_serializer("id")
     def serialize_id(self, id: UUID) -> str:

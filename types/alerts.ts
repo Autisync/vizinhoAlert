@@ -15,6 +15,12 @@ export const ALERT_TYPES_CONFIG = _CONFIGS;
 
 export type AlertStatus = "active" | "acknowledged" | "resolved" | "expired" | "flagged";
 
+/**
+ * Could the owner be told? "emailed": no push could be sent, so they got an email.
+ * Missing from API versions before migration 003.
+ */
+export type AlertDelivery = "pending" | "sent" | "emailed" | "failed";
+
 export type AlertReportReason = "false_alert" | "harassment" | "spam";
 
 // Alert from backend API
@@ -27,6 +33,9 @@ export interface Alert {
   created_at: string;
   expires_at: string;
   notification_sent_at: string | null;
+  delivery?: AlertDelivery;
+  /** Reported by plate: the sender won't see the owner's answer. */
+  via_plate?: boolean;
   acknowledged_at: string | null;
   resolved_at: string | null;
   is_flagged: boolean;
@@ -41,6 +50,7 @@ export interface SentAlert {
   acknowledged_at: string | null;
   resolved_at: string | null;
   vehicle_nickname: string | null;
+  delivery?: AlertDelivery;
 }
 
 // Vehicle from backend API
@@ -50,10 +60,29 @@ export interface Vehicle {
   nickname: string | null;
   driver_note?: string | null;
   is_active: boolean;
+  has_recovery_code?: boolean;
   created_at: string;
-  // Auto-detected country from plate format
-  country_code?: string | null;
-  country_name?: string | null;
+  /** Claimed with the activation code of a pre-printed sticker. */
+  is_verified?: boolean;
+  /** Owner only: people can report this car by typing its plate. */
+  has_plate?: boolean;
+  /** "member": another driver shared it with this phone. */
+  role?: "owner" | "member";
+  /** Owner only: how many other phones get its alerts. */
+  shared_with?: number;
+}
+
+/** What a code turned out to be for. */
+export interface RedeemResult {
+  kind: "activated" | "recovered" | "joined";
+  vehicle: Vehicle;
+}
+
+/** The backup email of this phone. */
+export interface BackupEmail {
+  email: string | null;
+  email_pending: string | null;
+  email_available: boolean;
 }
 
 // QR code response from backend
