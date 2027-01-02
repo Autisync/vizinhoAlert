@@ -9,6 +9,9 @@ from typing import Optional
 from app.core.i18n import ALERT_LABELS, WEB
 from app.web.privacy import privacy_body
 
+from app.web.brand import LOGO
+from app.web.flags import CSS as FLAGS_CSS, language_links
+
 ALERT_ORDER = [
     "lights_on", "window_open", "alarm_triggered", "towing_risk",
     "obstruction", "parking_issue", "damage_spotted", "general",
@@ -28,25 +31,13 @@ ICONS = {
     "damage_spotted": '<path d="M12 3l9.5 17h-19z"/><path d="M12 10v4M12 17.5v.01"/>',
     "general": '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 0 0 4 0"/>',
 }
-LOGO = (
-    '<svg viewBox="0 0 64 64" width="40" height="40" aria-hidden="true">'
-    '<rect width="64" height="64" rx="14" fill="#1a1d23"/>'
-    '<path d="M23 20a13 13 0 0 1 18 0" fill="none" stroke="#00d4ff" stroke-width="3.5" stroke-linecap="round"/>'
-    '<path d="M27 25a7 7 0 0 1 10 0" fill="none" stroke="#00d4ff" stroke-width="3.5" stroke-linecap="round"/>'
-    '<rect x="17" y="33" width="30" height="12" rx="4" fill="#f4f1ea"/>'
-    '<path d="M21 33l3-5h16l3 5" fill="none" stroke="#f4f1ea" stroke-width="2.5" stroke-linejoin="round"/>'
-    '<circle cx="23" cy="39" r="2" fill="#ff9500"/><circle cx="41" cy="39" r="2" fill="#ff9500"/>'
-    '<rect x="19" y="44" width="5" height="5" rx="1.5" fill="#f4f1ea"/><rect x="40" y="44" width="5" height="5" rx="1.5" fill="#f4f1ea"/>'
-    '</svg>'
-)
-
 CSS = """
 :root{--bg:#1a1d23;--card:#22262e;--line:#343a45;--fg:#f4f1ea;--muted:#a3a8b3;--info:#00d4ff;--warn:#ff9500;--urgent:#ff3b30;--ok:#34c759;color-scheme:dark}
 *{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 main{max-width:520px;margin:0 auto;padding:20px 16px 40px}
 header{display:flex;align-items:center;gap:12px;margin-bottom:20px}
-header .brand{font-weight:700;font-size:18px;letter-spacing:.2px}
-header a.lang{margin-left:auto;color:var(--muted);font-size:14px;text-decoration:none;border:1px solid var(--line);border-radius:999px;padding:6px 12px}
+header a.brand{margin-right:auto}.logo{display:block;height:38px;width:auto}
+@view-transition{navigation:auto}::view-transition-group(*){animation-duration:.28s;animation-timing-function:cubic-bezier(.2,0,0,1)}@media (prefers-reduced-motion:reduce){@view-transition{navigation:none}}
 h1{font-size:26px;line-height:1.15;margin:0 0 8px;text-wrap:balance}
 p.lead{color:var(--muted);margin:0 0 18px}
 .car{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:16px}
@@ -137,16 +128,16 @@ def _e(text: Optional[str]) -> str:
 
 
 def _shell(t: dict, title: str, body: str, nonce: str, switch_href: str) -> str:
+    locale = "pt" if t["lang"].startswith("pt") else "en"
     return (
         f'<!doctype html><html lang="{t["lang"]}"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
-        '<meta name="robots" content="noindex"><meta name="theme-color" content="#1a1d23">'
-        f'<title>{_e(title)} · VizinhoAlert</title><style nonce="{nonce}">{CSS}</style></head><body><main>'
-        f'<header>{LOGO}<span class="brand">VizinhoAlert</span>'
-        f'<a class="lang" href="{_e(switch_href)}">{_e(t["switch"])}</a></header>'
+        '<meta name="robots" content="noindex"><link rel="icon" href="/app/favicon.svg" type="image/svg+xml"><link rel="alternate icon" href="/app/favicon.ico"><meta name="theme-color" content="#1a1d23">'
+        f'<title>{_e(title)} · VizinhoAlert</title><style nonce="{nonce}">{CSS}{FLAGS_CSS}</style></head><body><main>'
+        f'<header><a class="brand" href="/?lang={locale}">{LOGO}</a>{language_links(locale, switch_href)}</header>'
         f'{body}'
         f'<footer><span>{_e(t["footer"])}</span><a href="/">{_e(t["get_sticker"])}</a>'
-        f'<a href="/privacy?lang={"pt" if t["lang"].startswith("pt") else "en"}">{_e(t["privacy"])}</a></footer>'
+        f'<a href="/privacy?lang={locale}">{_e(t["privacy"])}</a></footer>'
         '</main></body></html>'
     )
 
@@ -258,15 +249,3 @@ def privacy_page(locale: str, nonce: str) -> str:
     t = WEB[locale]
     other = "en" if locale == "pt" else "pt"
     return _shell(t, t["privacy"], privacy_body(locale), nonce, f"/privacy?lang={other}")
-
-
-def home_page(locale: str, nonce: str) -> str:
-    t = WEB[locale]
-    steps = "".join(f"<li>{_e(s)}</li>" for s in t["home_steps"])
-    body = f'<h1>{_e(t["home_title"])}</h1><p class="lead">{_e(t["home_lead"])}</p><ol class="steps">{steps}</ol>'
-    body += (
-        f'<h2>{_e(t["find_title"])}</h2><p class="hint">{_e(t["find_code_help"])}</p>{_code_form(t)}'
-        f'<p class="hint"><a href="/vehicle/find?lang={locale}">{_e(t["find_plate_link"])}</a></p>'
-    )
-    other = "en" if locale == "pt" else "pt"
-    return _shell(t, t["home_title"], body, nonce, f"/?lang={other}")

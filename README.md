@@ -49,6 +49,17 @@ npx expo start
 
 ## 📱 Platform Support
 
+### Web app
+Owners use the whole app in the browser at [vizinhoalert.eu/app](https://vizinhoalert.eu/app), with browser notifications. On iPhone and iPad it must be added to the home screen first (iOS 16.4 or later).
+
+The API serves it from `backend/webapp`, which is committed because the server doesn't build it. After changing the app, run:
+
+```bash
+npm run build:web
+```
+
+and commit `backend/webapp`. A backend test fails if you forget. Files ending in `.web.ts(x)` are the browser versions of the phone code.
+
 ### Expo Go (Limited)
 - ✅ Works for basic UI testing
 - ❌ Push notifications disabled (Expo Go limitation in SDK 53+)
@@ -133,8 +144,7 @@ backend/          # FastAPI backend (separate service)
 - Works in development builds and production
 
 ### ✅ Web Mixed Content
-- **Fixed**: API defaults to HTTPS (`https://api.vizinhoalert.eu/api/v1`)
-- Web requires HTTPS for API calls
+- **Fixed**: the phone app's API address defaults to HTTPS; the web app calls the site it is served from
 
 ---
 

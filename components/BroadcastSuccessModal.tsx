@@ -1,6 +1,6 @@
 import React from "react";
 import { View, Text, Modal } from "react-native";
-import { BellOff, CheckCircle } from "lucide-react-native";
+import { BellOff, CheckCircle } from "@/components/icons";
 import { AlertType } from "@/lib/constants/alertTypes";
 import type { AlertDelivery } from "@/types/alerts";
 import { Button, COLORS, FONT } from "@/components/ui";

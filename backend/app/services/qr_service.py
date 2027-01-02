@@ -32,14 +32,11 @@ def _centered(draw: ImageDraw.ImageDraw, y: int, text: str, font, fill: str) -> 
     draw.text(((W - (right - left)) / 2, y), text, font=font, fill=fill)
 
 
-def _logo(draw: ImageDraw.ImageDraw, cx: int, cy: int) -> None:
-    """The app icon: two alert waves over a car front."""
-    draw.arc((cx - 34, cy - 40, cx + 34, cy + 28), 205, 335, fill=ACCENT, width=7)
-    draw.arc((cx - 19, cy - 22, cx + 19, cy + 16), 205, 335, fill=ACCENT, width=7)
-    draw.rounded_rectangle((cx - 34, cy + 6, cx + 34, cy + 32), radius=8, fill=PAPER)
-    draw.polygon([(cx - 26, cy + 6), (cx - 18, cy - 6), (cx + 18, cy - 6), (cx + 26, cy + 6)], fill=PAPER)
-    draw.ellipse((cx - 26, cy + 14, cx - 16, cy + 24), fill="#ff9500")
-    draw.ellipse((cx + 16, cy + 14, cx + 26, cy + 24), fill="#ff9500")
+@lru_cache(maxsize=1)
+def _logo() -> Image.Image:
+    """The logo, drawn by scripts/brand/build.py."""
+    logo = Image.open(Path(__file__).resolve().parents[1] / "assets" / "logo.png").convert("RGBA")
+    return logo.resize((550, round(logo.height * 550 / logo.width)), Image.LANCZOS)
 
 
 def sticker_image(qr_token: str, short_code: str) -> Image.Image:
@@ -58,8 +55,8 @@ def sticker_image(qr_token: str, short_code: str) -> Image.Image:
 
     # Header band with the brand
     draw.rounded_rectangle((0, 0, W, 150), radius=0, fill=INK)
-    _logo(draw, 92, 80)
-    draw.text((150, 40), "VizinhoAlert", font=_font(56, bold=True), fill=PAPER)
+    logo = _logo()
+    sticker.paste(logo, ((W - logo.width) // 2, (150 - logo.height) // 2), logo)
 
     sticker.paste(code, ((W - code.width) // 2, 180 + (620 - code.height) // 2))
 

@@ -9,7 +9,8 @@ from typing import Iterable, Optional
 from urllib.parse import urlencode
 
 from app.core.i18n import ALERT_LABELS
-from app.web.page import LOGO, _e
+from app.web.brand import LOGO
+from app.web.page import _e
 
 CSS = """
 :root{--bg:#14161b;--side:#1a1d23;--card:#22262e;--hover:#2a2f39;--line:#343a45;--fg:#f4f1ea;--muted:#a3a8b3;--accent:#00d4ff;--a:#0aa5cc;--b:#d9731a;--track:#333945;--ok:#34c759;--danger:#ff6b62;color-scheme:dark}
@@ -17,7 +18,7 @@ CSS = """
 a{color:inherit}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}[hidden]{display:none!important}
 .app{display:grid;grid-template-columns:224px minmax(0,1fr);min-height:100vh}
 .side{background:var(--side);border-right:1px solid var(--line);padding:20px 12px;display:flex;flex-direction:column;gap:24px;position:sticky;top:0;height:100vh}
-.brand{display:flex;align-items:center;gap:10px;padding:0 8px;font-weight:650;text-decoration:none}.brand svg{width:32px;height:32px;flex:none}
+.brand{display:flex;align-items:center;gap:10px;padding:0 8px;font-weight:650;text-decoration:none}.brand svg{height:36px;width:auto}
 nav{display:grid;gap:4px}nav a{display:flex;align-items:center;gap:12px;padding:9px 12px;border-radius:8px;color:var(--muted);text-decoration:none;font-weight:500}
 nav a:hover{background:var(--card);color:var(--fg)}nav a[aria-current]{background:var(--card);color:var(--fg)}nav a[aria-current] svg{stroke:var(--accent)}
 nav svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
@@ -150,7 +151,7 @@ def link(path: str, **params) -> str:
 
 
 def document(title: str, body: str, nonce: str, signed_in: bool = True, section: str = "") -> str:
-    brand = f'<a class="brand" href="/admin">{LOGO}<span>VizinhoAlert</span></a>'
+    brand = f'<a class="brand" href="/admin">{LOGO}</a>'
     if signed_in:
         nav = "".join(
             f'<a href="{href}"{" aria-current=page" if href == section else ""}><svg viewBox="0 0 24 24" aria-hidden="true">{icon}</svg>{name}</a>'
@@ -165,7 +166,7 @@ def document(title: str, body: str, nonce: str, signed_in: bool = True, section:
     return (
         '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">'
-        f'<title>{_e(title)} · VizinhoAlert admin</title><style nonce="{nonce}">{CSS}</style></head><body>{body}'
+        f'<link rel="icon" href="/app/favicon.svg" type="image/svg+xml"><title>{_e(title)} · VizinhoAlert admin</title><style nonce="{nonce}">{CSS}</style></head><body>{body}'
         f'<script nonce="{nonce}">{SCRIPT}</script></body></html>'
     )
 

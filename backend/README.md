@@ -153,10 +153,12 @@ uvicorn app.main:app --reload
 - `POST /vehicle/{qr_token}/alert` - `{"alert_type": "lights_on", "latitude"?: 38.7, "longitude"?: -9.1}`; the browser gets an anonymous cookie device, so cooldowns, hourly limits and bans apply; 6 per hour per IP
 - `GET /vehicle/status/{status_key}` - Whether a push could be sent (`delivery`) and what the owner answered, for the sender's page only
 - `GET /privacy` - Privacy policy
-- `GET /` - Landing page for browsers (JSON for API clients)
+- `GET /` - Home page for browsers, `app/web/landing.py` (JSON for API clients)
+- `GET /app/` - The owner app in the browser, from `webapp/` (built by `npm run build:web` in the repository root)
 
 ### Push Notifications
 - `POST /api/v1/push/token` - Register push token
+- `GET /api/v1/push/web-key`, `POST /api/v1/push/web` - Browser notifications. The signing key comes from `JWT_SECRET_KEY`, so there is nothing to set up; if that key changes, browsers link again on their next visit
 - `DELETE /api/v1/push/token` - Remove push token (token in the JSON body)
 
 ### Health

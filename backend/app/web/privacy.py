@@ -22,12 +22,13 @@ POLICY = {
         "sections": [
             ("O que não pedimos", ["Nome e número de telefone. A matrícula é opcional."]),
             ("O que guardamos", [
-                "Telemóvel: um identificador aleatório (cifrado), o idioma, a data da última utilização, o código que permite enviar notificações e o registo de avisos abusivos.",
+                "Telemóvel ou browser onde usa a app: um identificador aleatório (cifrado), o idioma, a data da última utilização, o código que permite enviar notificações e o registo de avisos abusivos.",
                 "Veículo: o código do autocolante, o nome e a nota que escrever, e os telemóveis com que o partilha. Quem ler o autocolante vê o nome e a nota.",
                 "Matrícula: só se o dono a adicionar, e apenas de forma cifrada, para receber avisos de quem só vê a matrícula. A matrícula escrita por quem avisa não é guardada.",
                 "Aviso: o tipo, a hora, a resposta do dono e, só se quem avisa o permitir, a localização arredondada a cerca de 100 metros.",
                 "Email: só se o adicionar, para o avisarmos quando a notificação falhar.",
-                "Página web: um cookie necessário, com um identificador aleatório, para evitar abusos. Dura até um ano.",
+                "Página para avisar sem app: um cookie necessário, com um identificador aleatório, para evitar abusos. Dura até um ano.",
+                "App no browser: o identificador, a sessão e as suas preferências ficam guardados no próprio browser, porque a app não funciona sem eles.",
                 "Endereço IP: usado para limitar pedidos abusivos e pode constar dos registos técnicos do servidor.",
             ]),
             ("Porque podemos usar estes dados", [
@@ -44,7 +45,7 @@ POLICY = {
             ]),
             ("Quem recebe dados", [
                 "O dono e os condutores do veículo veem o aviso, nunca quem o enviou.",
-                "As notificações passam pela Expo e pela Apple ou Google, que podem tratar dados fora da União Europeia.",
+                "As notificações da app passam pela Expo e pela Apple ou Google. As do browser passam, cifradas, pelo serviço do fabricante (Apple, Google, Microsoft ou Mozilla). Estas empresas podem tratar dados fora da União Europeia.",
                 "Os fornecedores de alojamento e de email tratam dados por nossa conta. Não vendemos dados nem mostramos publicidade.",
                 "A Autisync está registada em Angola. A nossa equipa pode aceder aos dados a partir de Angola e do Reino Unido.",
             ]),
@@ -64,12 +65,13 @@ POLICY = {
         "sections": [
             ("What we don't ask for", ["Your name or phone number. The number plate is optional."]),
             ("What we keep", [
-                "Phone: a random identifier (scrambled), the language, when it was last used, the code that lets us send notifications, and a record of abusive alerts.",
+                "The phone or browser where you use the app: a random identifier (scrambled), the language, when it was last used, the code that lets us send notifications, and a record of abusive alerts.",
                 "Vehicle: the sticker's code, the name and note you write, and the phones you share it with. Anyone who scans the sticker sees the name and note.",
                 "Number plate: only if the owner adds it, and only scrambled, to receive alerts from people who can only see the plate. The plate a sender types isn't stored.",
                 "Alert: the type, the time, the owner's answer and, only if the sender allows it, their location rounded to about 100 metres.",
                 "Email: only if you add one, to reach you when a notification fails.",
-                "Web page: one necessary cookie with a random identifier, to prevent abuse. It lasts up to a year.",
+                "Page for alerting without the app: one necessary cookie with a random identifier, to prevent abuse. It lasts up to a year.",
+                "App in the browser: the identifier, session and your preferences are stored in the browser itself, because the app can't work without them.",
                 "IP address: used to limit abusive requests, and may appear in the server's technical logs.",
             ]),
             ("Why we may use it", [
@@ -86,7 +88,7 @@ POLICY = {
             ]),
             ("Who receives data", [
                 "The vehicle's owner and drivers see the alert, never who sent it.",
-                "Notifications pass through Expo and Apple or Google, which may process data outside the European Union.",
+                "Phone app notifications pass through Expo and Apple or Google. Browser notifications pass, encrypted, through the browser maker's service (Apple, Google, Microsoft or Mozilla). These companies may process data outside the European Union.",
                 "Our hosting and email providers process data on our behalf. We don't sell data or show ads.",
                 "Autisync is registered in Angola. Our team may access data from Angola and the United Kingdom.",
             ]),

@@ -2,6 +2,8 @@
 
 # dependencies
 node_modules/
+# the built web app keeps font files under this name
+!backend/webapp/**/node_modules/
 
 # Expo
 .expo/

@@ -1,13 +1,21 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { View, Text, FlatList, RefreshControl, Pressable, Linking } from "react-native";
+import { View, Text, FlatList, RefreshControl, Pressable } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { Bell, Car, QrCode, Send, Settings } from "lucide-react-native";
+import { Logo } from "@/components/Logo";
+import { Bell, Car, QrCode, Send, Settings } from "@/components/icons";
 
 import { Alert, SentAlert } from "@/types/alerts";
-import { ensureAuthenticated, fetchMyAlerts, fetchSentAlerts } from "@/lib/api";
-import { notificationsBlocked, onAlertReceived, setupPushNotifications } from "@/lib/pushNotifications";
+import { ensureAuthenticated, fetchMyAlerts, fetchSentAlerts, getOrCreateDeviceId } from "@/lib/api";
+import {
+  enableNotifications,
+  notificationState,
+  onAlertReceived,
+  setupPushNotifications,
+  type NotificationState,
+} from "@/lib/pushNotifications";
 import { AlertCard } from "@/components/AlertCard";
+import { NotificationBanner } from "@/components/NotificationBanner";
 import { SentAlertRow } from "@/components/SentAlertRow";
 import { Banner, Button, COLORS, EmptyState, FONT, SegmentedControl, SkeletonList } from "@/components/ui";
 import { useT } from "@/lib/i18n";
@@ -24,8 +32,8 @@ export default function HomeScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [pushOff, setPushOff] = useState(false);
-  const pushSetupDone = useRef(false);
+  const [push, setPush] = useState<NotificationState>("on");
+  const pushSetupFor = useRef("");
 
   useEffect(() => {
     if (tabParam === "sent" || tabParam === "received") setTab(tabParam);
@@ -34,10 +42,12 @@ export default function HomeScreen() {
   const load = useCallback(async () => {
     try {
       await ensureAuthenticated();
-      if (!pushSetupDone.current) {
-        // Once per launch: permission prompt (first time) and token upload, in the background.
-        pushSetupDone.current = true;
-        setupPushNotifications().then(() => notificationsBlocked().then(setPushOff));
+      const me = await getOrCreateDeviceId();
+      if (pushSetupFor.current !== me) {
+        // Once per launch, and again after "delete my data" gives this device a new identity:
+        // permission prompt (first time) and token upload, in the background.
+        pushSetupFor.current = me;
+        setupPushNotifications().then(() => notificationState().then(setPush));
       }
       // Both lists in parallel: one round trip of waiting instead of two.
       const [received, mine] = await Promise.all([fetchMyAlerts(), fetchSentAlerts().catch(() => null)]);
@@ -77,9 +87,7 @@ export default function HomeScreen() {
 
   const header = (
     <View>
-      {pushOff ? (
-        <Banner tone="warning" title={t("home.notificationsOff")} onPress={() => Linking.openSettings()} />
-      ) : null}
+      <NotificationBanner state={push} onPress={() => enableNotifications().then(setPush)} />
       {loadError ? <Banner tone="error" title={loadError} body={t("home.tapRetry")} onPress={onRefresh} /> : null}
       <View className="mb-4">
         <SegmentedControl
@@ -115,9 +123,7 @@ export default function HomeScreen() {
     <SafeAreaView className="flex-1 bg-background">
       <View className="flex-row items-center justify-between px-4 py-4 border-b border-border">
         <View>
-          <Text className="text-foreground text-2xl font-bold" style={FONT.bold}>
-            VizinhoAlert
-          </Text>
+          <Logo />
           <Text className="text-muted text-xs" style={FONT.mono}>
             {t("home.subtitle")}
           </Text>

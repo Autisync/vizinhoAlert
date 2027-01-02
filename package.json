@@ -1,7 +1,7 @@
 {
   "name": "vizinhoalert",
   "main": "expo-router/entry",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "scripts": {
     "start": "expo start",
     "android": "expo start --android",
@@ -9,7 +9,8 @@
     "web": "expo start --web",
     "test": "jest",
     "lint": "expo lint",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "build:web": "bash scripts/build-web.sh"
   },
   "jest": {
     "preset": "jest-expo"
@@ -38,6 +39,7 @@
     "expo-splash-screen": "~31.0.13",
     "expo-status-bar": "~3.0.9",
     "expo-system-ui": "~6.0.9",
+    "jsqr": "^1.4.0",
     "lightningcss": "^1.29.2",
     "lucide-react-native": "^0.479.0",
     "nativewind": "^4.1.23",

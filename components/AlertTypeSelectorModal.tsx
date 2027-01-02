@@ -1,6 +1,6 @@
 import React from "react";
 import { View, Text, Pressable, Modal, ScrollView, Switch, ActivityIndicator } from "react-native";
-import { X } from "lucide-react-native";
+import { X } from "@/components/icons";
 import { AlertType, ALERT_COLORS, ALERT_TYPE_CONFIGS } from "@/lib/constants/alertTypes";
 import { AlertIcon } from "@/components/AlertIcon";
 import { COLORS, FONT } from "@/components/ui";

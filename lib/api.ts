@@ -2,7 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Platform } from "react-native";
 import * as Crypto from "expo-crypto";
 import { Alert, AlertReportReason, BackupEmail, RedeemResult, SentAlert, Vehicle, VehicleQR } from "@/types/alerts";
-import { getLocale } from "@/lib/i18n";
+import { getLocale, t } from "@/lib/i18n";
 import { AlertType, normalizeAlertType } from "@/lib/constants/alertTypes";
 
 // Centralized API base URL configuration
@@ -43,6 +43,8 @@ async function fetchWithTimeout(url: string, options: RequestInit = {}): Promise
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {
     return await fetch(url, { ...options, signal: controller.signal });
+  } catch {
+    throw new Error(t("home.loadError")); // offline, timed out or blocked
   } finally {
     clearTimeout(timer);
   }
@@ -98,40 +100,29 @@ export async function getDeviceUuid(): Promise<string | null> {
 export async function registerDevice(deviceId: string): Promise<{ access_token: string; device_uuid: string }> {
   checkMixedContent();
   
-  try {
-    const response = await fetchWithTimeout(`${API_BASE_URL}/auth/register`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        device_id: deviceId,
-        locale: getLocale(),
-      }),
-    });
+  const response = await fetchWithTimeout(`${API_BASE_URL}/auth/register`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      device_id: deviceId,
+      locale: getLocale(),
+    }),
+  });
 
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}));
-      throw new Error(errorData.detail || `Registration failed: ${response.status}`);
-    }
-
-    const data = await response.json();
-
-    // Store JWT and device UUID
-    await AsyncStorage.setItem(JWT_TOKEN_KEY, data.access_token);
-    await AsyncStorage.setItem(DEVICE_UUID_KEY, data.device_uuid);
-
-    return data;
-  } catch (error) {
-    // Provide helpful error message for network errors (common with mixed-content)
-    if (Platform.OS === "web" && error instanceof TypeError && error.message.includes("Failed to fetch")) {
-      throw new Error(
-        "Device registration failed. This may be due to mixed content (HTTPS page calling HTTP API). " +
-        "The API works on mobile devices. For web, the API needs to use HTTPS."
-      );
-    }
-    throw error;
+  if (!response.ok) {
+    const errorData = await response.json().catch(() => ({}));
+    throw new Error(errorData.detail || `Registration failed: ${response.status}`);
   }
+
+  const data = await response.json();
+
+  // Store JWT and device UUID
+  await AsyncStorage.setItem(JWT_TOKEN_KEY, data.access_token);
+  await AsyncStorage.setItem(DEVICE_UUID_KEY, data.device_uuid);
+
+  return data;
 }
 
 // Signs in once per app launch: refreshes the token before it can expire and tells
@@ -171,43 +162,32 @@ async function authFetch(
   
   const token = await ensureAuthenticated();
 
-  try {
-    const response = await fetchWithTimeout(`${API_BASE_URL}${endpoint}`, {
+  const response = await fetchWithTimeout(`${API_BASE_URL}${endpoint}`, {
+    ...options,
+    headers: {
+      ...options.headers,
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+  });
+
+  // Token expired or the device record is gone: sign in again and retry once.
+  if (response.status === 401) {
+    await AsyncStorage.removeItem(JWT_TOKEN_KEY);
+    sessionRefreshed = false;
+    const newToken = await ensureAuthenticated();
+
+    return fetchWithTimeout(`${API_BASE_URL}${endpoint}`, {
       ...options,
       headers: {
         ...options.headers,
-        Authorization: `Bearer ${token}`,
+        Authorization: `Bearer ${newToken}`,
         "Content-Type": "application/json",
       },
     });
-
-    // Token expired or the device record is gone: sign in again and retry once.
-    if (response.status === 401) {
-      await AsyncStorage.removeItem(JWT_TOKEN_KEY);
-      sessionRefreshed = false;
-      const newToken = await ensureAuthenticated();
-
-      return fetchWithTimeout(`${API_BASE_URL}${endpoint}`, {
-        ...options,
-        headers: {
-          ...options.headers,
-          Authorization: `Bearer ${newToken}`,
-          "Content-Type": "application/json",
-        },
-      });
-    }
-
-    return response;
-  } catch (error) {
-    // Provide helpful error message for network errors (common with mixed-content)
-    if (Platform.OS === "web" && error instanceof TypeError && error.message.includes("Failed to fetch")) {
-      throw new Error(
-        "Network request failed. This may be due to mixed content (HTTPS page calling HTTP API). " +
-        "The API works on mobile devices. For web, the API needs to use HTTPS."
-      );
-    }
-    throw error;
   }
+
+  return response;
 }
 
 // Alerts API
@@ -480,6 +460,18 @@ export async function registerPushToken(
   if (!response.ok) {
     throw new Error(await readError(response, "Couldn't register for notifications"));
   }
+}
+
+/** Browser notifications: the key to subscribe with, and where to send the subscription. */
+export async function fetchWebPushKey(): Promise<string> {
+  const response = await authFetch("/push/web-key");
+  if (!response.ok) throw new Error(await readError(response, "Couldn't register for notifications"));
+  return (await response.json()).public_key;
+}
+
+export async function registerWebPush(subscription: object): Promise<void> {
+  const response = await authFetch("/push/web", { method: "POST", body: JSON.stringify(subscription) });
+  if (!response.ok) throw new Error(await readError(response, "Couldn't register for notifications"));
 }
 
 /** The push token last sent to the server (re-sent only when it changes). */

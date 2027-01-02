@@ -2,7 +2,7 @@
   "expo": {
     "name": "VizinhoAlert",
     "slug": "vizinhoalert-rzi1z1",
-    "version": "1.3.0",
+    "version": "1.4.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "vizinhoalert",
@@ -20,6 +20,7 @@
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
+        "monochromeImage": "./assets/images/monochrome-icon.png",
         "backgroundColor": "#1a1d23"
       },
       "package": "eu.vizinhoalert.app",
@@ -37,7 +38,7 @@
     },
     "web": {
       "bundler": "metro",
-      "output": "static",
+      "output": "single",
       "favicon": "./assets/images/favicon.png"
     },
     "plugins": [

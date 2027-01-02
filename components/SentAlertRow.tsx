@@ -1,6 +1,6 @@
 import React, { memo } from "react";
 import { View, Text } from "react-native";
-import { BellOff, CheckCircle2, Clock, Navigation } from "lucide-react-native";
+import { BellOff, CheckCircle2, Clock, Navigation } from "@/components/icons";
 import { SentAlert } from "@/types/alerts";
 import { normalizeAlertType } from "@/lib/constants/alertTypes";
 import { COLORS, FONT } from "@/components/ui";

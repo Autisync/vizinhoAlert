@@ -6,8 +6,8 @@ a cookie, and all the app's anti-abuse rules apply, plus tighter limits per IP.
 import secrets
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Query, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,7 +23,9 @@ from app.schemas.alert import round_position
 from app.schemas.vehicle import PlateRequest
 from app.services import alert_service
 from app.services.short_codes import find_token
-from app.web.page import find_page as find_page_html, home_page, inactive_page, not_found_page, privacy_page, vehicle_page
+from app.web.landing import home_page
+from app.web.static_files import STATIC, STATIC_TYPES, static_url
+from app.web.page import find_page as find_page_html, inactive_page, not_found_page, privacy_page, vehicle_page
 
 
 router = APIRouter(include_in_schema=False)
@@ -41,7 +43,7 @@ def _locale(request: Request, lang: Optional[str]) -> str:
 def _secure_headers(response: Response, nonce: str) -> Response:
     response.headers["Content-Security-Policy"] = (
         f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; "
-        "img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+        "img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
     )
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
@@ -61,6 +63,20 @@ def _token_looks_valid(token: str) -> bool:
 def render_home(request: Request, lang: Optional[str] = None) -> HTMLResponse:
     nonce = secrets.token_urlsafe(16)
     return _html(home_page(_locale(request, lang), nonce), nonce)
+
+
+@router.get("/static/{name:path}")
+async def static_file(name: str, v: Optional[str] = Query(None, max_length=20)):
+    """The home page's font and pictures."""
+    path = (STATIC / name).resolve()
+    if not path.is_relative_to(STATIC) or path.suffix not in STATIC_TYPES or not path.is_file():
+        raise HTTPException(status_code=404, detail="Not Found")
+    # static_url() puts the content's fingerprint in the address, so a changed file has a new address.
+    current = v is not None and static_url(name).endswith(f"?v={v}")
+    return FileResponse(path, media_type=STATIC_TYPES[path.suffix], headers={
+        "Cache-Control": "public, max-age=31536000, immutable" if current else "public, max-age=3600",
+        "X-Content-Type-Options": "nosniff",
+    })
 
 
 @router.get("/privacy", response_class=HTMLResponse)

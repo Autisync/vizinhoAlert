@@ -9,14 +9,10 @@ import {
   Image,
   KeyboardAvoidingView,
   Platform,
-  Alert as RNAlert,
-  Share,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect } from "expo-router";
-import { BadgeCheck, Car, KeyRound, Pencil, Plus, QrCode, RectangleEllipsis, Trash2, Users, X } from "lucide-react-native";
-import * as FileSystem from "expo-file-system/legacy";
-import * as Sharing from "expo-sharing";
+import { BadgeCheck, Car, KeyRound, Pencil, Plus, QrCode, RectangleEllipsis, Trash2, Users, X } from "@/components/icons";
 
 import { Vehicle, VehicleQR } from "@/types/alerts";
 import {
@@ -33,6 +29,8 @@ import {
 import { formatCode, isCompleteCode, isPlausiblePlate } from "@/lib/code";
 import { formatDate } from "@/lib/format";
 import { Banner, Button, COLORS, EmptyState, Field, FONT, SkeletonList } from "@/components/ui";
+import { showDialog } from "@/lib/dialog";
+import { sharePng, shareText } from "@/lib/share";
 import { t as translate, useT } from "@/lib/i18n";
 
 // One sheet walks through every step: iOS can drop a modal that opens while another closes.
@@ -42,7 +40,7 @@ function Sheet({ visible, title, onClose, children }: { visible: boolean; title:
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} className="flex-1 bg-black/60 justify-end">
-        <View className="bg-background rounded-t-3xl pt-6 pb-10 px-6">
+        <View className="bg-background rounded-t-3xl pt-6 pb-10 px-6 web:w-full web:max-w-xl web:self-center">
           <View className="flex-row items-center justify-between mb-6">
             <Text className="text-foreground text-2xl font-bold" style={FONT.bold}>
               {title}
@@ -161,7 +159,7 @@ export default function VehiclesScreen() {
     } catch {
       if (qrFor.current !== v.id) return;
       setVisible(false);
-      RNAlert.alert(t("vehicles.qrFailed"));
+      showDialog(t("vehicles.qrFailed"));
     }
   };
 
@@ -184,7 +182,7 @@ export default function VehiclesScreen() {
       // A new vehicle still gets its sticker; its card keeps asking to save a code.
       if (next) openNext(v, next);
       else {
-        RNAlert.alert(
+        showDialog(
           t(kind === "recovery" ? "vehicles.recoveryFailed" : "vehicles.shareCarFailed"),
           error?.message ?? t("common.tryAgain")
         );
@@ -201,7 +199,7 @@ export default function VehiclesScreen() {
       setVehicles((prev) => [...prev, created]);
       await makeCode(created, "recovery", "qr");
     } catch (error: any) {
-      RNAlert.alert(t("vehicles.registerFailed"), error?.message ?? t("common.tryAgain"));
+      showDialog(t("vehicles.registerFailed"), error?.message ?? t("common.tryAgain"));
     } finally {
       setBusy(false);
     }
@@ -221,7 +219,7 @@ export default function VehiclesScreen() {
       if (kind === "activated" && !vehicle.has_recovery_code) await makeCode(vehicle, "recovery", "edit");
       else setVisible(false);
     } catch (error: any) {
-      RNAlert.alert(t("vehicles.codeFailed"), error?.message ?? t("common.tryAgain"));
+      showDialog(t("vehicles.codeFailed"), error?.message ?? t("common.tryAgain"));
     } finally {
       setBusy(false);
     }
@@ -232,7 +230,7 @@ export default function VehiclesScreen() {
       makeCode(v, "recovery");
       return;
     }
-    RNAlert.alert(t("vehicles.recoveryReplaceTitle"), t("vehicles.recoveryReplaceBody"), [
+    showDialog(t("vehicles.recoveryReplaceTitle"), t("vehicles.recoveryReplaceBody"), [
       { text: t("common.cancel"), style: "cancel" },
       { text: t("vehicles.recoveryNew"), onPress: () => makeCode(v, "recovery") },
     ]);
@@ -241,11 +239,15 @@ export default function VehiclesScreen() {
   const sendCode = () => {
     if (!made) return;
     const text = made.kind === "recovery" ? "vehicles.recoveryShareText" : "vehicles.shareCarText";
-    Share.share({ message: t(text, { name: nameOf(selected), code: made.code }) }).catch(() => {});
+    shareText(t(text, { name: nameOf(selected), code: made.code }))
+      .then((result) => {
+        if (result === "copied") showDialog(t("vehicles.codeCopied"));
+      })
+      .catch(() => {});
   };
 
   const confirmStopSharing = (v: Vehicle) => {
-    RNAlert.alert(t("vehicles.stopSharingTitle"), t("vehicles.stopSharingBody"), [
+    showDialog(t("vehicles.stopSharingTitle"), t("vehicles.stopSharingBody"), [
       { text: t("common.cancel"), style: "cancel" },
       {
         text: t("vehicles.stopSharingAction"),
@@ -255,7 +257,7 @@ export default function VehiclesScreen() {
             await stopSharing(v.id);
             replace({ ...v, shared_with: 0 });
           } catch (error: any) {
-            RNAlert.alert(t("vehicles.stopSharingFailed"), error?.message ?? t("common.tryAgain"));
+            showDialog(t("vehicles.stopSharingFailed"), error?.message ?? t("common.tryAgain"));
           }
         },
       },
@@ -269,7 +271,7 @@ export default function VehiclesScreen() {
       show("plate");
       return;
     }
-    RNAlert.alert(t("vehicles.plateRemoveTitle"), t("vehicles.plateRemoveBody"), [
+    showDialog(t("vehicles.plateRemoveTitle"), t("vehicles.plateRemoveBody"), [
       { text: t("common.cancel"), style: "cancel" },
       { text: t("vehicles.leave"), style: "destructive", onPress: () => savePlate(v, null) },
     ]);
@@ -281,7 +283,7 @@ export default function VehiclesScreen() {
       replace(await setPlate(v.id, value));
       setVisible(false);
     } catch (error: any) {
-      RNAlert.alert(t("vehicles.saveFailed"), error?.message ?? t("common.tryAgain"));
+      showDialog(t("vehicles.saveFailed"), error?.message ?? t("common.tryAgain"));
     } finally {
       setBusy(false);
     }
@@ -294,7 +296,7 @@ export default function VehiclesScreen() {
       replace(await updateVehicle(selected.id, { nickname: nickname.trim(), driver_note: note.trim() }));
       setVisible(false);
     } catch (error: any) {
-      RNAlert.alert(t("vehicles.saveFailed"), error?.message ?? t("common.tryAgain"));
+      showDialog(t("vehicles.saveFailed"), error?.message ?? t("common.tryAgain"));
     } finally {
       setBusy(false);
     }
@@ -311,17 +313,12 @@ export default function VehiclesScreen() {
     if (!qr || sharing) return;
     setSharing(true);
     try {
-      if (!(await Sharing.isAvailableAsync())) {
-        RNAlert.alert(t("vehicles.shareUnavailable"), t("vehicles.shareUnavailableBody"));
-        return;
-      }
-      const base64 = qr.qr_code_data.replace(/^data:image\/png;base64,/, "");
       const name = (selected?.nickname || "vehicle").replace(/[^A-Za-z0-9_-]+/g, "-").toLowerCase();
-      const uri = `${FileSystem.cacheDirectory}vizinhoalert-${name}.png`;
-      await FileSystem.writeAsStringAsync(uri, base64, { encoding: FileSystem.EncodingType.Base64 });
-      await Sharing.shareAsync(uri, { mimeType: "image/png", dialogTitle: "VizinhoAlert", UTI: "public.png" });
+      if ((await sharePng(qr.qr_code_data, `vizinhoalert-${name}.png`)) === "unavailable") {
+        showDialog(t("vehicles.shareUnavailable"), t("vehicles.shareUnavailableBody"));
+      }
     } catch (error: any) {
-      RNAlert.alert(t("vehicles.shareFailed"), error?.message ?? t("common.tryAgain"));
+      showDialog(t("vehicles.shareFailed"), error?.message ?? t("common.tryAgain"));
     } finally {
       setSharing(false);
     }
@@ -329,7 +326,7 @@ export default function VehiclesScreen() {
 
   const confirmDelete = (v: Vehicle) => {
     const member = v.role === "member";
-    RNAlert.alert(t(member ? "vehicles.leaveTitle" : "vehicles.deleteTitle"), t(member ? "vehicles.leaveBody" : "vehicles.deleteBody"), [
+    showDialog(t(member ? "vehicles.leaveTitle" : "vehicles.deleteTitle"), t(member ? "vehicles.leaveBody" : "vehicles.deleteBody"), [
       { text: t("common.cancel"), style: "cancel" },
       {
         text: t(member ? "vehicles.leave" : "common.delete"),
@@ -339,7 +336,7 @@ export default function VehiclesScreen() {
             await deleteVehicle(v.id);
             setVehicles((prev) => prev.filter((x) => x.id !== v.id));
           } catch {
-            RNAlert.alert(t("vehicles.deleteFailed"));
+            showDialog(t("vehicles.deleteFailed"));
           }
         },
       },

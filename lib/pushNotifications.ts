@@ -1,4 +1,4 @@
-import { Platform } from "react-native";
+import { Linking, Platform } from "react-native";
 import * as Device from "expo-device";
 import Constants from "expo-constants";
 
@@ -132,14 +132,25 @@ export async function setupPushNotifications(): Promise<void> {
   }
 }
 
-/** True when the owner has turned notifications off for this app. */
-export async function notificationsBlocked(): Promise<boolean> {
-  if (!pushSupported()) return false;
+/**
+ * "ask", "unsupported" and "failed" only happen in a browser (pushNotifications.web.ts):
+ * there the question needs a tap, and not every browser can show notifications.
+ */
+export type NotificationState = "on" | "ask" | "blocked" | "unsupported" | "failed";
+
+export async function notificationState(): Promise<NotificationState> {
+  if (!pushSupported()) return "on";
   try {
     const Notifications = await getNotificationsModule();
     const { status } = await Notifications.getPermissionsAsync();
-    return status === "denied";
+    return status === "denied" ? "blocked" : "on";
   } catch {
-    return false;
+    return "on";
   }
+}
+
+/** The phone only asks once; after that it has to be changed in its settings. */
+export async function enableNotifications(): Promise<NotificationState> {
+  await Linking.openSettings();
+  return notificationState();
 }

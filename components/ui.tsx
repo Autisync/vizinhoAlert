@@ -1,9 +1,10 @@
 /**
  * Small shared building blocks so every screen looks and behaves the same.
  */
-import React from "react";
-import { ActivityIndicator, Pressable, Text, View, TextInput } from "react-native";
-import type { LucideIcon } from "lucide-react-native";
+import React, { useEffect, useRef, useState } from "react";
+import { ActivityIndicator, Animated, Easing, Platform, Pressable, Text, View, TextInput } from "react-native";
+import type { LucideIcon } from "@/components/icons";
+import { reducedMotion } from "@/lib/motion";
 
 export const COLORS = {
   background: "#1a1d23",
@@ -142,12 +143,45 @@ export function SegmentedControl<T extends string>({
   value,
   onChange,
 }: {
-  options: { value: T; label: string }[];
+  options: { value: T; label: string; icon?: React.ReactNode }[];
   value: T;
   onChange: (v: T) => void;
 }) {
+  const [width, setWidth] = useState(0);
+  const index = Math.max(0, options.findIndex((o) => o.value === value));
+  const step = Math.max(0, width - 8) / options.length;
+  const slide = useRef(new Animated.Value(index)).current;
+
+  // The highlight slides to the chosen option.
+  useEffect(() => {
+    Animated.timing(slide, {
+      toValue: index,
+      duration: reducedMotion() ? 0 : 240,
+      easing: Easing.bezier(0.2, 0, 0, 1),
+      useNativeDriver: Platform.OS !== "web",
+    }).start();
+  }, [index, slide]);
+
   return (
-    <View className="flex-row bg-card rounded-xl p-1" accessibilityRole="tablist">
+    <View
+      className="flex-row bg-card rounded-xl p-1"
+      accessibilityRole="tablist"
+      onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
+    >
+      {width ? (
+        <Animated.View
+          style={{
+            position: "absolute",
+            top: 4,
+            bottom: 4,
+            left: 4,
+            width: step,
+            borderRadius: 8,
+            backgroundColor: COLORS.border,
+            transform: [{ translateX: Animated.multiply(slide, step) }],
+          }}
+        />
+      ) : null}
       {options.map((o) => {
         const on = o.value === value;
         return (
@@ -155,9 +189,11 @@ export function SegmentedControl<T extends string>({
             key={o.value}
             onPress={() => onChange(o.value)}
             accessibilityRole="tab"
+            accessibilityLabel={o.label}
             accessibilityState={{ selected: on }}
-            className={`flex-1 py-2 rounded-lg items-center ${on ? "bg-border" : ""}`}
+            className="flex-1 py-2 rounded-lg flex-row items-center justify-center gap-2"
           >
+            {o.icon}
             <Text className={`text-sm font-bold text-center ${on ? "text-foreground" : "text-muted"}`} style={FONT.bold} numberOfLines={1}>
               {o.label}
             </Text>

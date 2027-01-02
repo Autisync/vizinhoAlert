@@ -6,14 +6,16 @@ import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useState } from "react";
 import { View } from "react-native";
-import { useFonts, SpaceGrotesk_400Regular, SpaceGrotesk_700Bold } from "@expo-google-fonts/space-grotesk";
-import { IBMPlexMono_400Regular } from "@expo-google-fonts/ibm-plex-mono";
-import "react-native-reanimated";
+import "@/lib/animations";
 import "../global.css";
 
 import { configureNotifications } from "@/lib/pushNotifications";
+import { useAppFonts } from "@/lib/fonts";
 import { loadLocale, useT } from "@/lib/i18n";
+import { screenEntrance } from "@/lib/motion";
 import { COLORS } from "@/components/ui";
+import { DialogHost } from "@/components/DialogHost";
+import { InstallGate } from "@/components/InstallGate";
 
 SplashScreen.preventAutoHideAsync();
 
@@ -25,10 +27,13 @@ const header = {
   headerShadowVisible: false,
 } as const;
 
+/** Home sits under every screen, so one opened straight from a link still has a way back. */
+export const unstable_settings = { initialRouteName: "index" };
+
 export default function RootLayout() {
   const t = useT();
   const router = useRouter();
-  const [fontsLoaded] = useFonts({ SpaceGrotesk_400Regular, SpaceGrotesk_700Bold, IBMPlexMono_400Regular });
+  const fontsLoaded = useAppFonts();
   const [localeReady, setLocaleReady] = useState(false);
 
   useEffect(() => {
@@ -56,15 +61,18 @@ export default function RootLayout() {
   if (!ready) return null;
 
   return (
-    <View style={{ flex: 1, backgroundColor: COLORS.background }}>
+    <View className="web:w-full web:max-w-xl web:self-center" style={{ flex: 1, backgroundColor: COLORS.background }}>
       <StatusBar style="light" />
-      <Stack screenOptions={{ contentStyle: { backgroundColor: COLORS.background } }}>
-        <Stack.Screen name="index" options={{ headerShown: false }} />
-        <Stack.Screen name="scan" options={{ headerShown: false, presentation: "fullScreenModal" }} />
-        <Stack.Screen name="vehicles" options={{ ...header, title: t("vehicles.title") }} />
-        <Stack.Screen name="settings" options={{ ...header, title: t("settings.title") }} />
-        <Stack.Screen name="vehicle/[token]" options={{ headerShown: false }} />
-      </Stack>
+      <InstallGate>
+        <Stack screenOptions={{ contentStyle: [{ backgroundColor: COLORS.background }, screenEntrance] }}>
+          <Stack.Screen name="index" options={{ headerShown: false }} />
+          <Stack.Screen name="scan" options={{ headerShown: false, presentation: "fullScreenModal" }} />
+          <Stack.Screen name="vehicles" options={{ ...header, title: t("vehicles.title") }} />
+          <Stack.Screen name="settings" options={{ ...header, title: t("settings.title") }} />
+          <Stack.Screen name="vehicle/[token]" options={{ headerShown: false }} />
+        </Stack>
+      </InstallGate>
+      <DialogHost />
     </View>
   );
 }
