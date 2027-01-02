@@ -7,6 +7,7 @@ signed cookie that dies with the password, and every change is a same-origin POS
 """
 import hashlib
 import hmac
+import logging
 import re
 import secrets
 import tempfile
@@ -24,7 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.clock import utcnow
 from app.core.config import settings
 from app.core.database import get_db
-from app.core.rate_limiter import limiter
+from app.core.rate_limiter import get_client_ip, limiter
 from app.core.security import generate_code, hash_code, normalize_code
 from app.models.alert import Alert
 from app.models.sticker import Sticker
@@ -34,6 +35,8 @@ from app.tools.make_stickers import make_batch
 from app.web import admin_page
 from app.web.routes import _secure_headers, is_https
 
+
+log = logging.getLogger("vizinhoalert.admin")
 
 COOKIE = "va_admin"
 SESSION_HOURS = 12
@@ -95,7 +98,9 @@ async def login_page(wrong: bool = False):
 @limiter.limit("5/minute;20/hour")
 async def login(request: Request, password: str = Form(..., max_length=200)):
     if not hmac.compare_digest(password.encode(), settings.ADMIN_PASSWORD.encode()):
+        log.warning("wrong admin password from %s", get_client_ip(request))
         return await login_page(wrong=True)
+    log.info("admin signed in from %s", get_client_ip(request))
     token = jwt.encode(
         {"type": "admin", "mark": _password_mark(), "exp": utcnow() + timedelta(hours=SESSION_HOURS)},
         settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM,
@@ -194,6 +199,7 @@ async def create_batch(
         out = Path(folder) / "stickers.pdf"
         await make_batch(count, name, out)
         pdf = out.read_bytes()
+    log.info("admin made %d stickers, batch %r", count, name)
     filename = re.sub(r"[^A-Za-z0-9_-]+", "-", name).strip("-") or "batch"
     return Response(pdf, media_type="application/pdf", headers={
         "Content-Disposition": f'attachment; filename="stickers-{filename}.pdf"', "Cache-Control": "no-store",
@@ -253,6 +259,7 @@ async def new_activation_code(sticker_id: uuid.UUID, db: AsyncSession = Depends(
     code = generate_code()
     sticker.activation_code_hash = hash_code(code)
     await db.commit()
+    log.info("admin replaced the activation code of sticker %s", sticker.short_code)
     await db.refresh(sticker)
     return _sticker_page(sticker, code)
 
@@ -271,4 +278,5 @@ async def cancel_sticker(sticker_id: uuid.UUID, db: AsyncSession = Depends(get_d
         sticker.vehicle_id = None
         sticker.cancelled_at = utcnow()
         await db.commit()
+        log.info("admin cancelled sticker %s", sticker.short_code)
     return RedirectResponse(f"/admin/stickers/{sticker_id}", status_code=303)
