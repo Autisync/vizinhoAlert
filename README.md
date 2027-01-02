@@ -1,6 +1,6 @@
 # VizinhoAlert — Privacy-First Neighborhood Alert System 🚨
 
-VizinhoAlert lets neighbours warn a car owner about their vehicle (lights left on, window open, alarm going off, towing risk...) by scanning the QR sticker on the car. The owner gets a push notification; nobody shares a name or phone number, and we never ask for the plate.
+VizinhoAlert lets neighbours warn a car owner about their vehicle (lights left on, window open, alarm going off, towing risk...) by scanning the QR sticker on the car. The owner gets a push notification; nobody shares a name or phone number, and the plate is optional.
 
 How it works:
 
@@ -8,6 +8,8 @@ How it works:
 2. A neighbour scans the sticker with **Scan QR** and picks one of the predefined alerts (no free text, so it can't be used to harass).
 3. The owner is notified, and can mark the alert **On my way**, **Sorted**, or **Report** it if it was false or abusive. Senders who keep getting reported are blocked for a week.
 4. The sender sees the answer: in the app's **Sent** tab (plus a notification), or live on the web page.
+
+Can't scan it? Type the six-character code printed on the sticker, in the app or at vizinhoalert.eu. Owners with a verified sticker can also add their plate, so people who only see the plate can report the car; the sender is never told whether a plate is registered.
 
 Anyone can scan the sticker with the normal phone camera: it opens a web page (`/vehicle/<token>`) that sends the same alert, no app needed. The app and the web page speak Portuguese (Portugal) and English, following the phone's language (Settings can override it), and push messages go out in the owner's language. Owners can add a short note shown to people who scan ("Back in 10 min").
 
@@ -75,7 +77,7 @@ npx expo start --dev-client
 
 ## 🔐 Privacy & Security
 
-- **Little personal data**: no name, phone number or number plate. Phones get a random ID, generated with `expo-crypto`. An email is optional and only used when a notification can't be sent
+- **Little personal data**: no name or phone number. A plate is optional and only kept scrambled. Phones get a random ID, generated with `expo-crypto`. An email is optional and only used when a notification can't be sent
 - **Privacy policy**: [vizinhoalert.eu/privacy](https://vizinhoalert.eu/privacy), kept in `backend/app/web/privacy.py`. Update it whenever the data we keep changes
 - **Location used only for alerts**: the sender's position, rounded to about 100 m, is kept with the alert and deleted with it after 30 days
 - **Delete my data**: Settings → Delete all my data removes the phone's ID, vehicles and alerts from the server

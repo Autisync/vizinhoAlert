@@ -7,7 +7,7 @@ import secrets
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Query, Request
-from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -20,8 +20,10 @@ from app.models.alert import Alert, AlertType
 from app.models.device import Device
 from app.models.sticker import Sticker
 from app.schemas.alert import round_position
+from app.schemas.vehicle import PlateRequest
 from app.services import alert_service
-from app.web.page import home_page, inactive_page, not_found_page, privacy_page, vehicle_page
+from app.services.short_codes import find_token
+from app.web.page import find_page as find_page_html, home_page, inactive_page, not_found_page, privacy_page, vehicle_page
 
 
 router = APIRouter(include_in_schema=False)
@@ -67,6 +69,24 @@ async def privacy(request: Request, lang: Optional[str] = Query(None, max_length
     return _html(privacy_page(_locale(request, lang), nonce), nonce)
 
 
+@router.get("/vehicle/find", response_class=HTMLResponse)
+@limiter.limit("10/minute;60/hour")
+async def find_page(
+    request: Request,
+    code: Optional[str] = Query(None, max_length=20),
+    lang: Optional[str] = Query(None, max_length=8),
+    db: AsyncSession = Depends(get_db),
+):
+    """For people who can't scan the QR: type the sticker's short code, or a plate."""
+    locale = _locale(request, lang)
+    if code:
+        token = await find_token(db, code)
+        if token:
+            return RedirectResponse(f"/vehicle/{token}?lang={locale}", status_code=303)
+    nonce = secrets.token_urlsafe(16)
+    return _html(find_page_html(locale, nonce, code), nonce, 404 if code else 200)
+
+
 @router.get("/vehicle/{token}", response_class=HTMLResponse)
 @limiter.limit("60/minute")
 async def scan_page(
@@ -80,11 +100,17 @@ async def scan_page(
     vehicle = await alert_service.find_vehicle(db, token) if _token_looks_valid(token) else None
     if vehicle is None:
         other = "en" if locale == "pt" else "pt"
-        printed = _token_looks_valid(token) and await db.scalar(select(Sticker.id).where(Sticker.qr_code_token == token))
+        printed = _token_looks_valid(token) and await db.scalar(
+            select(Sticker.id).where(Sticker.qr_code_token == token, Sticker.cancelled_at.is_(None))
+        )
         if printed:
             return _html(inactive_page(locale, nonce, f"/vehicle/{token}?lang={other}"), nonce)
         return _html(not_found_page(locale, nonce, f"/vehicle/{token}?lang={other}"), nonce, 404)
     return _html(vehicle_page(locale, token, vehicle.nickname, vehicle.driver_note, nonce), nonce)
+
+
+class WebPlateAlertRequest(PlateRequest):
+    alert_type: AlertType
 
 
 class WebAlertRequest(BaseModel):
@@ -124,6 +150,42 @@ def _refused(code: str, status_code: int, detail: str) -> JSONResponse:
     return JSONResponse({"code": code, "detail": detail}, status_code=status_code)
 
 
+def _cross_site(request: Request) -> bool:
+    """Only same-site pages may post here (stops other sites firing alerts from a visitor's browser)."""
+    return request.headers.get("sec-fetch-site", "none") not in ("same-origin", "same-site", "none")
+
+
+def _remember(request: Request, response: Response, new_sid: Optional[str]) -> None:
+    if new_sid:
+        response.set_cookie(
+            COOKIE, new_sid, max_age=COOKIE_MAX_AGE, httponly=True, secure=is_https(request),
+            samesite="lax", path="/vehicle",
+        )
+    response.headers["Cache-Control"] = "no-store"
+
+
+def is_https(request: Request) -> bool:
+    return request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
+
+
+@router.post("/vehicle/find/alert")
+@limiter.limit("5/hour;20/day")
+async def web_plate_alert(request: Request, data: WebPlateAlertRequest, db: AsyncSession = Depends(get_db)):
+    """Always the same answer, whether or not the plate is registered."""
+    if _cross_site(request):
+        return _refused("forbidden", 403, "Cross-site request refused")
+    device, new_sid = await _web_device(db, request, _locale(request, None))
+    await db.commit()
+    await db.refresh(device)
+    try:
+        alert_service.alert_plate(async_session_maker, device, data.plate, data.alert_type)
+        response = JSONResponse({"status": "received"}, status_code=202)
+    except alert_service.AlertRefused as refused:
+        response = _refused(refused.code, refused.status_code, refused.detail)
+    _remember(request, response, new_sid)
+    return response
+
+
 @router.post("/vehicle/{token}/alert")
 @limiter.limit("6/hour;3/minute")
 async def web_alert(
@@ -132,9 +194,7 @@ async def web_alert(
     data: WebAlertRequest,
     db: AsyncSession = Depends(get_db),
 ):
-    # Only same-site pages may post here (stops other sites firing alerts from a visitor's browser).
-    fetch_site = request.headers.get("sec-fetch-site")
-    if fetch_site and fetch_site not in ("same-origin", "same-site", "none"):
+    if _cross_site(request):
         return _refused("forbidden", 403, "Cross-site request refused")
 
     vehicle = await alert_service.find_vehicle(db, token) if _token_looks_valid(token) else None
@@ -156,13 +216,7 @@ async def web_alert(
             status_code=201,
         )
 
-    if new_sid:
-        response.set_cookie(
-            COOKIE, new_sid, max_age=COOKIE_MAX_AGE, httponly=True,
-            secure=request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https",
-            samesite="lax", path="/vehicle",
-        )
-    response.headers["Cache-Control"] = "no-store"
+    _remember(request, response, new_sid)
     return response
 
 

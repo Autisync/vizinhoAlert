@@ -11,12 +11,13 @@ from app.api.deps import get_active_device
 from app.core.clock import utcnow
 from app.core.database import get_db
 from app.core.rate_limiter import limiter
-from app.core.security import generate_code, hash_code, verify_token
+from app.core.security import generate_code, hash_code, hash_plate, verify_token
 from app.models.device import Device
 from app.models.sticker import Sticker
 from app.models.vehicle import Vehicle
 from app.models.vehicle_member import VehicleMember
 from app.schemas.vehicle import (
+    PlateRequest,
     RedeemRequest,
     RedeemResponse,
     VehicleCodeResponse,
@@ -26,6 +27,7 @@ from app.schemas.vehicle import (
     VehicleUpdateRequest,
 )
 from app.services.qr_service import generate_qr_code
+from app.services.short_codes import new_short_code
 from app.services.vehicle_access import can_access
 
 
@@ -70,7 +72,7 @@ def _response(vehicle: Vehicle, device_id: uuid.UUID, members: int) -> VehicleRe
         response.shared_with = members
     else:
         response.role = "member"
-        response.has_recovery_code = False
+        response.has_recovery_code = response.has_plate = False
     return response
 
 
@@ -86,11 +88,12 @@ async def register_vehicle(
     owner: Device = Depends(get_active_device),
     db: AsyncSession = Depends(get_db),
 ):
-    """Register a vehicle and give it a sticker to print at home. No plate is asked for."""
+    """Register a vehicle and give it a sticker to print at home. The plate is optional and added later."""
     await _check_vehicle_cap(db, owner.id)
     vehicle = Vehicle(
         device_id=owner.id,
         qr_code_token=secrets.token_urlsafe(32),
+        short_code=await new_short_code(db),
         nickname=data.nickname or None,
         driver_note=data.driver_note or None,
     )
@@ -145,14 +148,19 @@ async def _activate(db: AsyncSession, device: Device, code_hash: str) -> Optiona
     sticker = (
         await db.execute(select(Sticker).where(Sticker.activation_code_hash == code_hash).with_for_update())
     ).scalar_one_or_none()
-    if sticker is None:
+    if sticker is None or sticker.cancelled_at is not None:
         return None
     if sticker.vehicle_id is not None:
         # Retrying after a lost reply is fine; anyone else gets the same answer as a wrong code.
         vehicle = await db.get(Vehicle, sticker.vehicle_id)
         return vehicle if vehicle is not None and vehicle.device_id == device.id else None
     await _check_vehicle_cap(db, device.id)
-    vehicle = Vehicle(device_id=device.id, qr_code_token=sticker.qr_code_token, is_verified=True)
+    vehicle = Vehicle(
+        device_id=device.id,
+        qr_code_token=sticker.qr_code_token,
+        short_code=sticker.short_code,
+        is_verified=True,
+    )
     db.add(vehicle)
     await db.flush()
     sticker.vehicle_id = vehicle.id
@@ -213,6 +221,43 @@ async def create_share_code(
     vehicle.share_code_expires_at = utcnow() + timedelta(hours=SHARE_CODE_HOURS)
     await db.commit()
     return VehicleCodeResponse(code=code, expires_at=vehicle.share_code_expires_at)
+
+
+@router.put("/{vehicle_id}/plate", response_model=VehicleResponse)
+@limiter.limit("10/hour")
+async def set_plate(
+    request: Request,
+    vehicle_id: uuid.UUID,
+    data: PlateRequest,
+    owner: Device = Depends(get_active_device),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Let people report this car by typing its plate. Nothing proves the plate is theirs, so
+    it takes a verified sticker, and plate alerts never say where the car is.
+    """
+    vehicle = await _get_vehicle(db, vehicle_id, owner.id, owner_only=True)
+    if not vehicle.is_verified:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Only a car with a verified sticker can add a plate"
+        )
+    vehicle.plate_hash = hash_plate(data.plate)
+    await db.commit()
+    await db.refresh(vehicle)
+    return await _respond(db, vehicle, owner.id)
+
+
+@router.delete("/{vehicle_id}/plate", response_model=VehicleResponse)
+async def remove_plate(
+    vehicle_id: uuid.UUID,
+    device_id: uuid.UUID = Depends(verify_token),
+    db: AsyncSession = Depends(get_db),
+):
+    vehicle = await _get_vehicle(db, vehicle_id, device_id, owner_only=True)
+    vehicle.plate_hash = None
+    await db.commit()
+    await db.refresh(vehicle)
+    return await _respond(db, vehicle, device_id)
 
 
 @router.delete("/{vehicle_id}/members", status_code=status.HTTP_204_NO_CONTENT)
@@ -285,7 +330,10 @@ async def get_vehicle_qr_code(
 ):
     """Generate QR code for vehicle"""
     vehicle = await _get_vehicle(db, vehicle_id, device_id)
-    qr_url, qr_data = generate_qr_code(vehicle.qr_code_token)
+    if vehicle.short_code is None:  # registered before stickers had one
+        vehicle.short_code = await new_short_code(db)
+        await db.commit()
+    qr_url, qr_data = generate_qr_code(vehicle.qr_code_token, vehicle.short_code)
     return VehicleQRResponse(qr_code_url=qr_url, qr_code_data=qr_data, vehicle_id=str(vehicle.id))
 
 

@@ -54,6 +54,9 @@ class Settings(BaseSettings):
     SMTP_PASSWORD: str = ""
     SMTP_FROM: str = ""
 
+    # Turns on /admin (stickers). One password for the team, at least 16 characters.
+    ADMIN_PASSWORD: str = ""
+
     # Shown on /privacy: who is legally responsible and where to write to them.
     PRIVACY_CONTROLLER: str = (
         "MAHELDOM CONSULTING, LDA. (Autisync), NIF 5003472418, Edifício do Shopping Jardim do Patriota, "
@@ -91,6 +94,8 @@ class Settings(BaseSettings):
             # vehicle if they changed. New deployments should set their own.
             log.warning("DEVICE_HASH_PEPPER / VEHICLE_HASH_PEPPER are the example values. "
                         "Set your own before the first device registers; never change them afterwards.")
+        if self.ADMIN_PASSWORD and len(self.ADMIN_PASSWORD) < 16:
+            log.warning("ADMIN_PASSWORD is shorter than 16 characters: /admin stays off.")
         if self.DEBUG:
             log.warning("DEBUG is on in production: error details and /docs are public.")
 

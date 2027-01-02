@@ -14,7 +14,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect } from "expo-router";
-import { BadgeCheck, Car, KeyRound, Pencil, Plus, QrCode, Trash2, Users, X } from "lucide-react-native";
+import { BadgeCheck, Car, KeyRound, Pencil, Plus, QrCode, RectangleEllipsis, Trash2, Users, X } from "lucide-react-native";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
 
@@ -26,16 +26,17 @@ import {
   fetchVehicleQR,
   redeemCode,
   registerVehicle,
+  setPlate,
   stopSharing,
   updateVehicle,
 } from "@/lib/api";
-import { formatCode, isCompleteCode } from "@/lib/code";
+import { formatCode, isCompleteCode, isPlausiblePlate } from "@/lib/code";
 import { formatDate } from "@/lib/format";
 import { Banner, Button, COLORS, EmptyState, Field, FONT, SkeletonList } from "@/components/ui";
 import { t as translate, useT } from "@/lib/i18n";
 
 // One sheet walks through every step: iOS can drop a modal that opens while another closes.
-type Step = "add" | "redeem" | "code" | "qr" | "edit";
+type Step = "add" | "redeem" | "code" | "qr" | "edit" | "plate";
 
 function Sheet({ visible, title, onClose, children }: { visible: boolean; title: string; onClose: () => void; children: React.ReactNode }) {
   return (
@@ -93,6 +94,8 @@ export default function VehiclesScreen() {
   // A code made for the user: shown once. `next` is the step that follows it.
   const [made, setMade] = useState<{ kind: "recovery" | "share"; code: string; next?: "qr" | "edit" } | null>(null);
   const [cardBusyId, setCardBusyId] = useState<string | null>(null);
+
+  const [plate, setPlateText] = useState("");
 
   const [qr, setQr] = useState<VehicleQR | null>(null);
   const qrFor = useRef<string | null>(null); // the vehicle whose sticker is on screen
@@ -259,6 +262,31 @@ export default function VehiclesScreen() {
     ]);
   };
 
+  const onPlatePress = (v: Vehicle) => {
+    if (!v.has_plate) {
+      setSelected(v);
+      setPlateText("");
+      show("plate");
+      return;
+    }
+    RNAlert.alert(t("vehicles.plateRemoveTitle"), t("vehicles.plateRemoveBody"), [
+      { text: t("common.cancel"), style: "cancel" },
+      { text: t("vehicles.leave"), style: "destructive", onPress: () => savePlate(v, null) },
+    ]);
+  };
+
+  const savePlate = async (v: Vehicle, value: string | null) => {
+    setBusy(true);
+    try {
+      replace(await setPlate(v.id, value));
+      setVisible(false);
+    } catch (error: any) {
+      RNAlert.alert(t("vehicles.saveFailed"), error?.message ?? t("common.tryAgain"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const saveEdit = async () => {
     if (!selected) return;
     setBusy(true);
@@ -324,6 +352,7 @@ export default function VehiclesScreen() {
     code: made?.kind === "share" ? t("vehicles.shareCarTitle", { name: nameOf(selected) }) : t("vehicles.recoveryTitle"),
     qr: nameOf(selected),
     edit: t("vehicles.editTitle"),
+    plate: t("vehicles.plateAdd"),
   }[step];
 
   const nameAndNote = (
@@ -413,6 +442,15 @@ export default function VehiclesScreen() {
             disabled={cardBusyId !== null}
             onPress={() => makeCode(v, "share")}
           />
+          {v.is_verified ? (
+            <Button
+              label={t(v.has_plate ? "vehicles.plateRemove" : "vehicles.plateAdd")}
+              icon={RectangleEllipsis}
+              compact
+              variant="secondary"
+              onPress={() => onPlatePress(v)}
+            />
+          ) : null}
           {v.shared_with ? (
             <TextLink label={t("vehicles.stopSharing", { n: v.shared_with })} onPress={() => confirmStopSharing(v)} />
           ) : null}
@@ -514,6 +552,21 @@ export default function VehiclesScreen() {
               <Button label={t(sharing ? "vehicles.preparing" : "vehicles.share")} onPress={shareQr} busy={sharing} disabled={!qr} />
             </View>
           </View>
+        ) : null}
+        {step === "plate" && selected ? (
+          <>
+            <Text className="text-muted text-sm mb-4">{t("vehicles.plateBody")}</Text>
+            <Field
+              label={t("vehicles.plate")}
+              value={plate}
+              onChangeText={(text) => setPlateText(text.toUpperCase())}
+              placeholder="AA-00-AA"
+              autoCapitalize="characters"
+              autoCorrect={false}
+              maxLength={14}
+            />
+            <Button label={t("common.save")} onPress={() => savePlate(selected, plate)} busy={busy} disabled={!isPlausiblePlate(plate)} />
+          </>
         ) : null}
         {step === "edit" ? (
           <>

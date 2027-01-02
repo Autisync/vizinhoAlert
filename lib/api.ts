@@ -277,6 +277,27 @@ export async function createAlert(
   return response.json();
 }
 
+/** The sticker behind the short code printed on it. Null: no car has that code. */
+export async function findByCode(code: string): Promise<string | null> {
+  const response = await authFetch("/alerts/find-code", { method: "POST", body: JSON.stringify({ code }) });
+  if (response.status === 404) return null;
+  if (!response.ok) {
+    throw new Error(await readError(response, "Couldn't check the code"));
+  }
+  return (await response.json()).qr_code_token;
+}
+
+/** The API never says whether the plate is registered. */
+export async function alertByPlate(plate: string, alertType: AlertType): Promise<void> {
+  const response = await authFetch("/alerts/by-plate", {
+    method: "POST",
+    body: JSON.stringify({ plate, alert_type: alertType }),
+  });
+  if (!response.ok) {
+    throw new Error(await readError(response, "Couldn't send the alert"));
+  }
+}
+
 // Vehicles API
 export async function fetchMyVehicles(): Promise<Vehicle[]> {
   const response = await authFetch("/vehicles");
@@ -319,6 +340,18 @@ export async function redeemCode(code: string): Promise<RedeemResult | null> {
   if (response.status === 404) return null;
   if (!response.ok) {
     throw new Error(await readError(response, "Couldn't use the code"));
+  }
+  return response.json();
+}
+
+/** Owner of a verified sticker: let people report the car by plate. Null removes it. */
+export async function setPlate(vehicleId: string, plate: string | null): Promise<Vehicle> {
+  const response = await authFetch(`/vehicles/${vehicleId}/plate`, {
+    method: plate ? "PUT" : "DELETE",
+    body: plate ? JSON.stringify({ plate }) : undefined,
+  });
+  if (!response.ok) {
+    throw new Error(await readError(response, "Couldn't save the plate"));
   }
   return response.json();
 }

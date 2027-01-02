@@ -9,7 +9,7 @@ from app.core.clock import utcnow
 
 class Vehicle(Base):
     """
-    A vehicle is its sticker. No number plate is collected in any form.
+    A vehicle is its sticker. The plate is optional and only kept scrambled.
     """
     __tablename__ = "vehicles"
     
@@ -19,6 +19,11 @@ class Vehicle(Base):
     # QR code unique identifier (for generating QR)
     qr_code_token = Column(String(64), unique=True, nullable=False)
     
+    # The short code printed on the sticker. NULL until the sticker is first shown.
+    short_code = Column(String(6), unique=True, nullable=True)
+    # Only if the owner added it (verified stickers only). Several vehicles may share one.
+    plate_hash = Column(String(64), nullable=True)
+
     # Optional nickname (user-defined, stored locally preferred)
     nickname = Column(String(50), nullable=True)
     # Shown to anyone who scans the sticker, e.g. "Back in 10 min".
@@ -50,6 +55,10 @@ class Vehicle(Base):
     @property
     def has_recovery_code(self) -> bool:
         return self.recovery_code_hash is not None
+
+    @property
+    def has_plate(self) -> bool:
+        return self.plate_hash is not None
 
     def __repr__(self):
         return f"<Vehicle {str(self.id)[:8]}...>"

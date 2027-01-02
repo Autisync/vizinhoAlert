@@ -16,6 +16,14 @@ def round_position(value: Optional[float]) -> Optional[float]:
     return None if value is None else round(value, 3)
 
 
+class FindCodeRequest(BaseModel):
+    code: str = Field(..., max_length=20)
+
+
+class FindCodeResponse(BaseModel):
+    qr_code_token: str
+
+
 class AlertCreateRequest(BaseModel):
     """Request to create an alert for a vehicle"""
     vehicle_qr_token: str = Field(..., min_length=16, max_length=64, description="QR code token from scanned vehicle")
@@ -57,6 +65,8 @@ class AlertResponse(BaseModel):
     created_at: datetime
     expires_at: datetime
     notification_sent_at: Optional[datetime] = None
+    # Reported by plate: the sender won't see the owner's answer.
+    via_plate: bool = False
     delivery: AlertDelivery = "pending"
     acknowledged_at: Optional[datetime] = None
     resolved_at: Optional[datetime] = None

@@ -251,7 +251,7 @@ async def web():
 async def test_migrations_recorded():
     async with async_session_maker() as db:
         versions = set((await db.execute(text("SELECT version FROM schema_migrations"))).scalars().all())
-    assert {"001_initial_schema", "002_web_alerts_locale_notes", "003_recovery_code_delivery", "004_codes_members_email"} <= versions
+    assert {"001_initial_schema", "002_web_alerts_locale_notes", "003_recovery_code_delivery", "004_codes_members_email", "005_short_codes_plates_admin"} <= versions
 
 
 async def test_owner_gets_push_in_their_language(client, fake_expo):
@@ -460,6 +460,176 @@ async def test_printed_sticker_needs_its_activation_code(client, web):
     # deleting the car frees the sticker for whoever holds the slip
     await client.delete(f"/vehicles/{vehicle['id']}", headers=owner)
     assert (await redeem(client, thief, code)).json()["kind"] == "activated"
+
+
+async def verified_car(client):
+    from app.core.security import generate_code
+    code = generate_code()
+    token = await make_sticker(code)
+    owner = await register(client)
+    return owner, (await redeem(client, owner, code)).json()["vehicle"], token
+
+
+async def plate_tasks():
+    """Plate alerts run apart from the request; wait for them."""
+    import asyncio
+    from app.services.alert_service import _running
+    await asyncio.gather(*list(_running))
+
+
+async def test_short_code_opens_the_car(client, web):
+    from app.models.vehicle import Vehicle
+    owner, vehicle = await owner_with_vehicle(client)
+    neighbour = await register(client)
+    async with async_session_maker() as db:
+        code = await db.scalar(text("SELECT short_code FROM vehicles WHERE id = :i"), {"i": vehicle["id"]})
+    typed = f"{code[:3]} {code[3:]}".lower()
+    r = await client.post("/alerts/find-code", json={"code": typed}, headers=neighbour)
+    assert r.json() == {"qr_code_token": vehicle["qr_code_token"]}
+    assert (await client.post("/alerts/find-code", json={"code": "222222"}, headers=neighbour)).status_code == 404
+    r = await web.get("/vehicle/find", params={"code": typed, "lang": "en"})
+    assert r.status_code == 303 and r.headers["location"] == f"/vehicle/{vehicle['qr_code_token']}?lang=en"
+    r = await web.get("/vehicle/find", params={"code": "<b>", "lang": "en"})
+    assert r.status_code == 404 and "No sticker has that code" in r.text and "<b>&" not in r.text
+
+    # a car from before short codes gets one when its sticker is opened
+    async with async_session_maker() as db:
+        await db.execute(update(Vehicle).where(Vehicle.id == uuid.UUID(vehicle["id"])).values(short_code=None))
+        await db.commit()
+    await client.get(f"/vehicles/{vehicle['id']}/qr", headers=owner)
+    async with async_session_maker() as db:
+        assert await db.scalar(text("SELECT short_code FROM vehicles WHERE id = :i"), {"i": vehicle["id"]})
+
+
+async def test_plate_alert_reaches_owner_without_telling_the_sender(client, web, fake_expo):
+    owner, vehicle, _ = await verified_car(client)
+    url = f"/vehicles/{vehicle['id']}/plate"
+    assert (await client.put(url, json={"plate": "A-1"}, headers=owner)).status_code == 422
+    r = await client.put(url, json={"plate": "zz-12-yy"}, headers=owner)
+    assert r.json()["has_plate"] is True and "plate_hash" not in r.json()
+    await client.post("/push/token", json={"token": "ExponentPushToken[plateowner01]", "platform": "ios"}, headers=owner)
+
+    sender = await register(client)
+    answers = []
+    for plate in ("ZZ 12 YY", "QQ 99 QQ"):   # registered, not registered
+        r = await client.post("/alerts/by-plate", json={"plate": plate, "alert_type": "lights_on"}, headers=sender)
+        answers.append((r.status_code, r.json()))
+        await plate_tasks()
+    assert answers[0] == answers[1] == (202, {"status": "received"})
+    assert len(fake_expo.sent) == 1
+    alerts = (await client.get("/alerts", headers=owner)).json()["alerts"]
+    assert len(alerts) == 1 and alerts[0]["via_plate"] is True and alerts[0]["latitude"] is None
+    assert (await client.get("/alerts/sent", headers=sender)).json()["alerts"] == []
+
+    # the owner's answer isn't pushed to the sender either
+    await client.post("/push/token", json={"token": "ExponentPushToken[platesender1]", "platform": "ios"}, headers=sender)
+    await client.post(f"/alerts/{alerts[0]['id']}/acknowledge", headers=owner)
+    assert len(fake_expo.sent) == 1
+
+    r = await web.post("/vehicle/find/alert", json={"plate": "zz12yy", "alert_type": "general"})
+    assert r.status_code == 202 and r.json() == {"status": "received"}
+    await plate_tasks()
+    assert (await client.get("/alerts", headers=owner)).json()["total"] == 2
+    r = await web.post("/vehicle/find/alert", json={"plate": "zz12yy", "alert_type": "general"},
+                       headers={"Sec-Fetch-Site": "cross-site"})
+    assert r.status_code == 403
+
+    assert (await client.delete(url, headers=owner)).json()["has_plate"] is False
+
+
+async def test_plate_alerts_do_not_count_towards_other_limits(client):
+    """Otherwise a sender could tell a plate is registered by being refused afterwards."""
+    from app.core.config import settings
+    owner, vehicle, token = await verified_car(client)
+    sender = await register(client)
+    sender_id = uuid.UUID((await client.get("/auth/me", headers=sender)).json()["id"])
+    async with async_session_maker() as db:
+        db.add_all(Alert(sender_device_id=sender_id, vehicle_id=uuid.UUID(vehicle["id"]), alert_type="general",
+                         via_plate=True, created_at=utcnow() - timedelta(minutes=1))
+                   for _ in range(settings.RATE_LIMIT_ALERTS_PER_HOUR))
+        await db.commit()
+    assert (await send_alert(client, sender, token)).status_code == 201
+
+
+async def test_plate_rules(client):
+    owner, home_printed = await owner_with_vehicle(client)
+    r = await client.put(f"/vehicles/{home_printed['id']}/plate", json={"plate": "AA-00-AA"}, headers=owner)
+    assert r.status_code == 403   # needs a verified sticker
+    a, car_a, _ = await verified_car(client)
+    b, car_b, _ = await verified_car(client)
+    for phone, car in ((a, car_a), (b, car_b)):   # a false claim can't lock the real owner out
+        assert (await client.put(f"/vehicles/{car['id']}/plate", json={"plate": "AA-00-AA"}, headers=phone)).status_code == 200
+    assert (await client.put(f"/vehicles/{car_a['id']}/plate", json={"plate": "AA-00-AA"}, headers=b)).status_code == 404
+
+
+@pytest.fixture
+async def admin(monkeypatch):
+    from app.core.config import settings
+    monkeypatch.setattr(settings, "ADMIN_PASSWORD", "correct horse battery")
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as c:
+        yield c
+
+
+async def sign_in(admin):
+    r = await admin.post("/admin/login", data={"password": "correct horse battery"})
+    assert r.status_code == 303 and "httponly" in r.headers["set-cookie"].lower()
+
+
+async def test_admin_is_closed_without_a_session(client, web, admin, monkeypatch):
+    from app.core.config import settings
+    assert (await admin.get("/admin")).headers["location"] == "/admin/login"
+    some = uuid.uuid4()
+    for path in ("/admin/batches", f"/admin/stickers/{some}/code", f"/admin/stickers/{some}/cancel"):
+        r = await admin.post(path, data={"name": "x", "count": "1"})
+        assert r.status_code == 303 and r.headers["location"] == "/admin/login"
+    assert (await admin.post("/admin/login", data={"password": "wrong"})).status_code == 401
+    # a phone's token is not an admin session
+    phone = (await register(client))["Authorization"].split()[1]
+    assert (await admin.get("/admin", cookies={"va_admin": phone})).status_code == 303
+    admin.cookies.clear()
+
+    await sign_in(admin)
+    assert (await admin.get("/admin")).status_code == 200
+    r = await admin.post("/admin/batches", data={"name": "x", "count": "1"}, headers={"Sec-Fetch-Site": "cross-site"})
+    assert r.status_code == 403
+    monkeypatch.setattr(settings, "ADMIN_PASSWORD", "another long password")   # signs everyone out
+    assert (await admin.get("/admin")).status_code == 303
+    monkeypatch.setattr(settings, "ADMIN_PASSWORD", "short")
+    assert (await admin.get("/admin/login")).status_code == 404
+
+
+async def test_admin_manages_stickers(client, web, admin):
+    import re
+    from app.models.sticker import Sticker
+    from sqlalchemy import select
+    await sign_in(admin)
+    name = "Garage <2> & co"
+    r = await admin.post("/admin/batches", data={"name": name, "count": "2"})
+    assert r.content[:4] == b"%PDF" and "Garage-2-co.pdf" in r.headers["content-disposition"]
+    assert "Garage &lt;2&gt; &amp; co" in (await admin.get("/admin")).text
+    page = await admin.get("/admin/batch", params={"name": name})
+    assert page.text.count("Not activated") == 2
+    async with async_session_maker() as db:
+        sticker = (await db.execute(select(Sticker).where(Sticker.batch == name))).scalars().first()
+    url = f"/admin/stickers/{sticker.id}"
+    assert (await admin.get("/admin", params={"code": sticker.short_code.lower()})).headers["location"] == url
+
+    codes = [re.search(r'class="big">([^<]+)<', (await admin.post(f"{url}/code")).text).group(1) for _ in range(2)]
+    owner = await register(client)
+    assert (await redeem(client, owner, codes[0])).status_code == 404   # replaced
+    car = (await redeem(client, owner, codes[1])).json()["vehicle"]
+    await client.put(f"/vehicles/{car['id']}/plate", json={"plate": "AA-11-AA"}, headers=owner)
+    assert "In use since" in (await admin.get(url)).text
+    assert (await admin.post(f"{url}/code")).status_code == 409
+
+    assert (await admin.post(f"{url}/cancel")).status_code == 303
+    assert "Cancelled" in (await admin.get(url)).text
+    assert (await web.get(f"/vehicle/{sticker.qr_code_token}")).status_code == 404
+    assert (await web.get("/vehicle/find", params={"code": sticker.short_code})).status_code == 404
+    assert (await redeem(client, owner, codes[1])).status_code == 404
+    kept = (await client.get("/vehicles", headers=owner)).json()[0]
+    assert kept["id"] == car["id"] and kept["qr_code_token"] != sticker.qr_code_token
+    assert kept["is_verified"] is False and kept["has_plate"] is False
 
 
 async def test_sticker_batch_tool(tmp_path, monkeypatch):

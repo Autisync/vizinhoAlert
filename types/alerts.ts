@@ -34,6 +34,8 @@ export interface Alert {
   expires_at: string;
   notification_sent_at: string | null;
   delivery?: AlertDelivery;
+  /** Reported by plate: the sender won't see the owner's answer. */
+  via_plate?: boolean;
   acknowledged_at: string | null;
   resolved_at: string | null;
   is_flagged: boolean;
@@ -62,6 +64,8 @@ export interface Vehicle {
   created_at: string;
   /** Claimed with the activation code of a pre-printed sticker. */
   is_verified?: boolean;
+  /** Owner only: people can report this car by typing its plate. */
+  has_plate?: boolean;
   /** "member": another driver shared it with this phone. */
   role?: "owner" | "member";
   /** Owner only: how many other phones get its alerts. */

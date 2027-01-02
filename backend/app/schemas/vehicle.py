@@ -4,6 +4,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator
 
+from app.core.security import normalize_code
+
 
 def _strip(v: Optional[str]) -> Optional[str]:
     return v.strip() if isinstance(v, str) else v
@@ -33,6 +35,8 @@ class VehicleResponse(BaseModel):
     # Claimed with the activation code of a pre-printed sticker.
     is_verified: bool = False
     has_recovery_code: bool = False
+    # Owner only: people can report this car by typing its plate.
+    has_plate: bool = False
     # "member": another driver shared the vehicle with this phone.
     role: Literal["owner", "member"] = "owner"
     # How many other phones get this vehicle's alerts (owners only see this).
@@ -57,6 +61,19 @@ class RedeemRequest(BaseModel):
 class RedeemResponse(BaseModel):
     kind: Literal["activated", "recovered", "joined"]
     vehicle: VehicleResponse
+
+
+class PlateRequest(BaseModel):
+    """A plate as typed. No country rules: it only has to match what someone else types."""
+    plate: str = Field(..., max_length=20)
+
+    @field_validator("plate")
+    @classmethod
+    def _check(cls, v: str) -> str:
+        plate = normalize_code(v)
+        if not 4 <= len(plate) <= 11:
+            raise ValueError("Enter the whole number plate")
+        return plate
 
 
 class VehicleUpdateRequest(BaseModel):

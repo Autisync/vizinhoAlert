@@ -58,7 +58,7 @@ def test_sticker_png():
 
     from app.services.qr_service import generate_qr_code
 
-    url, data = generate_qr_code("x" * 43)
+    url, data = generate_qr_code("x" * 43, "K7M4QX")
     assert url.endswith("/vehicle/" + "x" * 43)
     png = Image.open(io.BytesIO(base64.b64decode(data.split(",", 1)[1])))
     assert png.size == (800, 1060)

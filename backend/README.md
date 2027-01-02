@@ -5,7 +5,9 @@ Privacy-first community car alert system API for European communities.
 ## Features
 
 - **Device-based Authentication**: Anonymous JWT tokens, no personal data required
-- **Vehicle Registration**: No number plate is asked for
+- **Vehicle Registration**: The plate is optional and only kept scrambled
+- **Short Codes**: Printed on the sticker for people who can't scan it
+- **Sticker Admin**: `/admin`, one shared password
 - **Verified Stickers**: Pre-printed stickers claimed with a one-time activation code
 - **Shared Vehicles**: Several phones can get one vehicle's alerts
 - **QR Code Generation**: Unique QR codes for each registered vehicle
@@ -140,6 +142,12 @@ uvicorn app.main:app --reload
 ### Vehicles: note for people who scan
 - `PATCH /api/v1/vehicles/{id}` - `{"nickname": "...", "driver_note": "Back in 10 min"}` (empty string clears)
 
+### When the QR can't be scanned
+- `POST /api/v1/alerts/find-code` - `{"code": "K7M4QX"}` returns the sticker's `qr_code_token`
+- `POST /api/v1/alerts/by-plate` - `{"plate": "AA-00-AA", "alert_type": "lights_on"}` always answers 202, so nobody can test which plates are registered. No position, delivery or answer is shared
+- `PUT` / `DELETE /api/v1/vehicles/{id}/plate` - Owner of a verified sticker: add or remove the plate
+- `GET /vehicle/find`, `POST /vehicle/find/alert` - The same on the website
+
 ### Web scan page (no app needed)
 - `GET /vehicle/{qr_token}` - The page a phone camera opens from the sticker, in Portuguese or English (`?lang=pt|en`, else the browser's language)
 - `POST /vehicle/{qr_token}/alert` - `{"alert_type": "lights_on", "latitude"?: 38.7, "longitude"?: -9.1}`; the browser gets an anonymous cookie device, so cooldowns, hourly limits and bans apply; 6 per hour per IP
@@ -220,6 +228,12 @@ if (pushToken) {
 
 ## Pre-printed stickers
 
+Set `ADMIN_PASSWORD` (16+ characters) in `.env` and open `https://vizinhoalert.eu/admin`
+to make batches, see which stickers are in use, replace a lost activation code or cancel a
+sticker. Changing the password signs everyone out. The page never shows who owns a car.
+
+Larger batches can be made on the server:
+
 ```bash
 docker exec backend-api-1 python -m app.tools.make_stickers --count 40 --batch garage-1 --out /tmp/stickers.pdf
 docker cp backend-api-1:/tmp/stickers.pdf .
@@ -229,7 +243,7 @@ docker exec backend-api-1 rm /tmp/stickers.pdf
 The PDF has four stickers per A4 page, each above a slip with its activation code. Give
 the slip to the owner; never stick it on the car. Activating proves someone holds the
 slip, not that they legally own the car. The database only keeps hashes of the codes, so a
-lost slip can't be reissued.
+lost code can't be looked up, only replaced.
 
 ## Privacy
 
@@ -238,8 +252,8 @@ as personal data under the GDPR). `/privacy` is the policy. Autisync's company d
 are the defaults of `PRIVACY_CONTROLLER` and `PRIVACY_EMAIL`. Autisync is registered in Angola,
 so it also needs a representative in the EU (GDPR article 27), named on that page.
 
-1. **Not collected**: Names, phone numbers, number plates
-2. **Hashed**: Phone identifiers and every code (peppered SHA-256)
+1. **Not collected**: Names, phone numbers. A plate is optional
+2. **Hashed**: Phone identifiers, plates and every code (peppered SHA-256)
 3. **Auto-Deletion** (runs inside the API every `CLEANUP_INTERVAL_MINUTES`): alerts after 30 days; phones with no vehicles 90 days after they were last seen; phones that own a vehicle after 365 days without opening the app (the app checks in on every launch)
 4. **Right to Erasure**: DELETE /auth/me removes all data
 5. **Data Minimization**: Only essential data collected
@@ -252,6 +266,9 @@ so it also needs a representative in the EU (GDPR article 27), named on that pag
 | POST /auth/register | 20/minute per IP |
 | POST /vehicles | 10/minute per IP, 5 vehicles per phone (owned and shared) |
 | POST /vehicles/redeem | 5/minute and 20/hour per IP |
+| Looking up a short code | 10/minute and 60/hour per IP |
+| Alerts by plate | 10/hour (app) or 5/hour (web) per IP |
+| /admin sign-in | 5/minute and 20/hour per IP |
 | Phones sharing one vehicle | 5, plus the owner |
 | POST /alerts | 30/minute per IP |
 | Alerts from one phone | `RATE_LIMIT_ALERTS_PER_HOUR` (10) per hour |
@@ -279,6 +296,7 @@ See `.env.example` for the full list. The important ones:
 | EXPO_ACCESS_TOKEN | Only with Expo "enhanced push security" | empty |
 | CLEANUP_INTERVAL_MINUTES | Retention job interval, 0 = off | 60 |
 | PRIVACY_CONTROLLER / PRIVACY_EMAIL | Who is legally responsible and where to write; shown on /privacy | Autisync |
+| ADMIN_PASSWORD | Turns on /admin; 16+ characters | empty (off) |
 | SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, SMTP_FROM | Backup email; off while host or sender is empty | empty, 587 |
 | QR_CODE_BASE_URL | Base URL printed in the QR stickers | https://vizinhoalert.eu/vehicle |
 

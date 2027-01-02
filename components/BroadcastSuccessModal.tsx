@@ -10,8 +10,8 @@ interface BroadcastSuccessModalProps {
   visible: boolean;
   onClose: () => void;
   alertType: AlertType | null;
-  /** Whether the owner could be told; "pending" when not known yet. */
-  delivery: AlertDelivery;
+  /** Whether the owner could be told; "pending" when not known yet, "plate" when we can't say. */
+  delivery: AlertDelivery | "plate";
 }
 
 export function BroadcastSuccessModal({ visible, onClose, alertType, delivery }: BroadcastSuccessModalProps) {

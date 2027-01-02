@@ -10,8 +10,9 @@ interface AlertTypeSelectorModalProps {
   visible: boolean;
   onClose: () => void;
   onSelectType: (type: AlertType) => void;
-  shareLocation: boolean;
-  onShareLocationChange: (value: boolean) => void;
+  /** Leave out when no location is sent. */
+  shareLocation?: boolean;
+  onShareLocationChange?: (value: boolean) => void;
   sending?: boolean;
 }
 
@@ -71,15 +72,17 @@ export function AlertTypeSelectorModal({
             })}
           </ScrollView>
 
-          <View className="flex-row items-center justify-between px-2 mt-3">
-            <Text className="text-muted text-sm flex-1 mr-3">{t("scan.shareLocation")}</Text>
-            <Switch
-              value={shareLocation}
-              onValueChange={onShareLocationChange}
-              trackColor={{ true: COLORS.info, false: COLORS.border }}
-              thumbColor={COLORS.foreground}
-            />
-          </View>
+          {onShareLocationChange ? (
+            <View className="flex-row items-center justify-between px-2 mt-3">
+              <Text className="text-muted text-sm flex-1 mr-3">{t("scan.shareLocation")}</Text>
+              <Switch
+                value={shareLocation}
+                onValueChange={onShareLocationChange}
+                trackColor={{ true: COLORS.info, false: COLORS.border }}
+                thumbColor={COLORS.foreground}
+              />
+            </View>
+          ) : null}
 
           {sending ? (
             <View className="flex-row items-center justify-center mt-4">

@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.clock import utcnow
 from app.core.config import settings
 from app.core.i18n import alert_email
+from app.core.security import hash_plate
 from app.models.alert import Alert, AlertStatus, AlertType
 from app.models.device import Device
 from app.models.vehicle import Vehicle
@@ -69,6 +70,7 @@ async def create_alert(
     latitude: Optional[float],
     longitude: Optional[float],
     with_status_key: bool = False,
+    via_plate: bool = False,
 ) -> Alert:
     """Apply the limits, store the alert and commit. The push goes out separately."""
     check_not_banned(sender)
@@ -83,6 +85,8 @@ async def create_alert(
             Alert.sender_device_id == sender.id,
             Alert.vehicle_id == vehicle.id,
             Alert.created_at > now - timedelta(minutes=settings.ALERT_COOLDOWN_MINUTES),
+            # A refusal after a plate alert would tell the sender the plate is registered.
+            or_(via_plate, Alert.via_plate.is_(False)),
         )
     )
     if recent_same:
@@ -98,10 +102,12 @@ async def create_alert(
     sent_last_hour = await db.scalar(
         select(func.count(Alert.id)).where(
             Alert.sender_device_id == sender.id,
+            # Counting these would tell the sender which plates are registered.
+            Alert.via_plate.is_(False),
             Alert.created_at > now - timedelta(hours=1),
         )
     )
-    if (sent_last_hour or 0) >= hourly_cap:
+    if not via_plate and (sent_last_hour or 0) >= hourly_cap:
         raise AlertRefused(
             status.HTTP_429_TOO_MANY_REQUESTS,
             "hourly_limit",
@@ -115,6 +121,7 @@ async def create_alert(
         latitude=latitude,
         longitude=longitude,
         status_key=secrets.token_urlsafe(24) if with_status_key else None,
+        via_plate=via_plate,
     )
     db.add(alert)
     await db.commit()
@@ -165,11 +172,48 @@ NOTIFY_WAIT_SECONDS = 4.0
 _running: set = set()  # keeps unfinished pushes from being garbage collected
 
 
-async def notify_owner_and_wait(db: AsyncSession, session_maker, alert: Alert) -> None:
-    """Push to the owner, then refresh `alert` so `alert.delivery` tells the sender the truth."""
-    task = asyncio.create_task(notify_owner(session_maker, alert.id))
+def _run(coroutine) -> asyncio.Task:
+    task = asyncio.create_task(coroutine)
     _running.add(task)
     task.add_done_callback(_running.discard)
+    return task
+
+
+async def _alert_plate(session_maker, sender_id: uuid.UUID, plate_hash: str, alert_type: AlertType) -> None:
+    try:
+        async with session_maker() as db:
+            sender = await db.get(Device, sender_id)
+            vehicles = (
+                await db.execute(select(Vehicle).where(Vehicle.plate_hash == plate_hash, Vehicle.is_active.is_(True)))
+            ).scalars().all()
+            if sender is None:
+                return
+            sent = []
+            for vehicle in vehicles:
+                try:
+                    alert = await create_alert(db, sender, vehicle, alert_type, None, None, via_plate=True)
+                except AlertRefused:
+                    continue
+                sent.append(alert.id)
+        for alert_id in sent:
+            await notify_owner(session_maker, alert_id)
+    except Exception:
+        log.exception("plate alert failed")
+
+
+def alert_plate(session_maker, sender: Device, plate: str, alert_type: AlertType) -> None:
+    """
+    Alert whoever registered this plate, without the sender learning if anyone did: the
+    work happens apart from the request, so neither the answer nor its timing gives it
+    away. No position goes along, since nothing proves the plate is the receiver's.
+    """
+    check_not_banned(sender)
+    _run(_alert_plate(session_maker, sender.id, hash_plate(plate), alert_type))
+
+
+async def notify_owner_and_wait(db: AsyncSession, session_maker, alert: Alert) -> None:
+    """Push to the owner, then refresh `alert` so `alert.delivery` tells the sender the truth."""
+    task = _run(notify_owner(session_maker, alert.id))
     await db.commit()  # hand the connection back to the pool while waiting
     await asyncio.wait({task}, timeout=NOTIFY_WAIT_SECONDS)
     await db.refresh(alert)
@@ -183,7 +227,7 @@ async def notify_sender(session_maker, alert_id: uuid.UUID) -> None:
             if alert is None or alert.sender_notified_status == alert.status.value:
                 return
             sender = await db.get(Device, alert.sender_device_id)
-            if sender is None or sender.is_web:
+            if sender is None or sender.is_web or alert.via_plate:
                 return
             await send_status_update(db, sender, alert)
             alert.sender_notified_status = alert.status.value

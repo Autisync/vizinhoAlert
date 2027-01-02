@@ -92,6 +92,9 @@ class Alert(Base):
     status_key = Column(String(64), nullable=True, unique=True)
     sender_notified_status = Column(String(20), nullable=True)
 
+    # Sent by typing a plate: the sender is never told what happened to it.
+    via_plate = Column(Boolean, nullable=False, default=False)
+
     # Abuse tracking
     is_flagged = Column(Boolean, default=False)
     flagged_at = Column(DateTime(timezone=True), nullable=True)

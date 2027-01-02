@@ -10,7 +10,7 @@ from app.models.alert import ALERT_EXPIRY_DAYS
 from app.services.alert_service import BAN_DAYS
 from app.services.cleanup_service import DEVICE_RETENTION_DAYS, OWNER_DEVICE_RETENTION_DAYS
 
-UPDATED = {"pt": "1 de janeiro de 2027", "en": "1 January 2027"}
+UPDATED = {"pt": "2 de janeiro de 2027", "en": "2 January 2027"}
 
 # (heading, items). One item is a paragraph, more become a list.
 POLICY = {
@@ -20,10 +20,11 @@ POLICY = {
         "who": "Responsável pelo tratamento",
         "contact": "Contacto",
         "sections": [
-            ("O que não pedimos", ["Nome, número de telefone e matrícula."]),
+            ("O que não pedimos", ["Nome e número de telefone. A matrícula é opcional."]),
             ("O que guardamos", [
                 "Telemóvel: um identificador aleatório (cifrado), o idioma, a data da última utilização, o código que permite enviar notificações e o registo de avisos abusivos.",
                 "Veículo: o código do autocolante, o nome e a nota que escrever, e os telemóveis com que o partilha. Quem ler o autocolante vê o nome e a nota.",
+                "Matrícula: só se o dono a adicionar, e apenas de forma cifrada, para receber avisos de quem só vê a matrícula. A matrícula escrita por quem avisa não é guardada.",
                 "Aviso: o tipo, a hora, a resposta do dono e, só se quem avisa o permitir, a localização arredondada a cerca de 100 metros.",
                 "Email: só se o adicionar, para o avisarmos quando a notificação falhar.",
                 "Página web: um cookie necessário, com um identificador aleatório, para evitar abusos. Dura até um ano.",
@@ -32,12 +33,13 @@ POLICY = {
             ("Porque podemos usar estes dados", [
                 "Para prestar o serviço que pediu: telemóvel, veículos e avisos recebidos.",
                 "Por interesse legítimo em entregar avisos e impedir abusos: dados de quem avisa, cookie e endereço IP.",
-                "Com o seu consentimento: localização e email. Pode deixar de partilhar a localização ou remover o email a qualquer momento.",
+                "Com o seu consentimento: localização, email e matrícula. Pode deixar de partilhar a localização, ou remover o email ou a matrícula, a qualquer momento.",
             ]),
             ("Durante quanto tempo", [
                 "Avisos: {alerts} dias.",
                 "Telemóveis sem veículos e quem avisa pela página web: {device} dias depois da última utilização.",
                 "Telemóveis com veículos: {owner} dias depois da última utilização.",
+                "Matrícula: até a remover ou apagar o veículo.",
                 "Email: até o remover, ou até os dados do telemóvel serem apagados.",
             ]),
             ("Quem recebe dados", [
@@ -60,10 +62,11 @@ POLICY = {
         "who": "Data controller",
         "contact": "Contact",
         "sections": [
-            ("What we don't ask for", ["Your name, phone number or number plate."]),
+            ("What we don't ask for", ["Your name or phone number. The number plate is optional."]),
             ("What we keep", [
                 "Phone: a random identifier (scrambled), the language, when it was last used, the code that lets us send notifications, and a record of abusive alerts.",
                 "Vehicle: the sticker's code, the name and note you write, and the phones you share it with. Anyone who scans the sticker sees the name and note.",
+                "Number plate: only if the owner adds it, and only scrambled, to receive alerts from people who can only see the plate. The plate a sender types isn't stored.",
                 "Alert: the type, the time, the owner's answer and, only if the sender allows it, their location rounded to about 100 metres.",
                 "Email: only if you add one, to reach you when a notification fails.",
                 "Web page: one necessary cookie with a random identifier, to prevent abuse. It lasts up to a year.",
@@ -72,12 +75,13 @@ POLICY = {
             ("Why we may use it", [
                 "To provide the service you asked for: phone, vehicles and alerts received.",
                 "Our legitimate interest in delivering alerts and stopping abuse: the sender's data, the cookie and the IP address.",
-                "With your consent: location and email. You can stop sharing location or remove the email at any time.",
+                "With your consent: location, email and number plate. You can stop sharing location, or remove the email or plate, at any time.",
             ]),
             ("How long we keep it", [
                 "Alerts: {alerts} days.",
                 "Phones without vehicles, and people who send alerts from the web page: {device} days after last use.",
                 "Phones with vehicles: {owner} days after last use.",
+                "Number plate: until you remove it or delete the vehicle.",
                 "Email: until you remove it, or until the phone's data is deleted.",
             ]),
             ("Who receives data", [

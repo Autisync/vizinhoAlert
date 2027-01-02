@@ -22,6 +22,7 @@ def hash_device_id(device_id: str) -> str:
 
 # No 0/O, 1/I/L: codes are meant to be written down and typed back.
 CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
+SHORT_CODE_LENGTH = 6
 
 
 def generate_code() -> str:
@@ -32,8 +33,21 @@ def generate_code() -> str:
 
 def hash_code(code: str) -> str:
     """Activation, recovery and share codes. Case, spaces and dashes don't matter."""
-    normalized = "".join(c for c in code.upper() if c.isalnum())
-    return hashlib.sha256(f"{settings.VEHICLE_HASH_PEPPER}code:{normalized}".encode()).hexdigest()
+    return hashlib.sha256(f"{settings.VEHICLE_HASH_PEPPER}code:{normalize_code(code)}".encode()).hexdigest()
+
+
+def normalize_code(text: str) -> str:
+    """What someone typed, without spaces, dashes or lower case. Works for plates too."""
+    return "".join(c for c in text.upper() if c.isascii() and c.isalnum())
+
+
+def generate_short_code() -> str:
+    """Six characters (887 million codes). It opens the same page as the QR, so it isn't secret."""
+    return "".join(secrets.choice(CODE_ALPHABET) for _ in range(SHORT_CODE_LENGTH))
+
+
+def hash_plate(plate: str) -> str:
+    return hashlib.sha256(f"{settings.VEHICLE_HASH_PEPPER}plate:{normalize_code(plate)}".encode()).hexdigest()
 
 
 def hash_email_code(device_id: uuid.UUID, code: str) -> str:

@@ -68,7 +68,10 @@ label.loc input{width:20px;height:20px;accent-color:var(--info)}
 .status.ok .dot{background:var(--ok);animation:none}
 @keyframes p{50%{opacity:.25}}@media (prefers-reduced-motion:reduce){.dot.live{animation:none}}
 footer{margin-top:28px;color:var(--muted);font-size:13px;display:grid;gap:8px}
-footer a{color:var(--info)}
+footer a,p.hint a{color:var(--info)}
+form.code{display:flex;gap:10px;margin:8px 0 0}input.text{flex:1;min-width:0;width:100%;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;color:var(--fg);font:600 18px/1.3 system-ui,sans-serif;text-transform:uppercase;letter-spacing:1px}
+button.go{background:var(--info);color:#08222a;border:0;border-radius:12px;padding:12px 18px;font:600 16px/1.3 system-ui,sans-serif;cursor:pointer}
+p.hint{color:var(--muted);font-size:14px;margin:8px 0 12px}
 h2{font-size:18px;margin:24px 0 8px}ul{padding-left:20px;margin:0}ul li{margin:6px 0}
 ol.steps{padding-left:20px;color:var(--fg)}ol.steps li{margin:6px 0}
 [hidden]{display:none!important}
@@ -148,14 +151,18 @@ def _shell(t: dict, title: str, body: str, nonce: str, switch_href: str) -> str:
     )
 
 
-def vehicle_page(locale: str, token: str, nickname: Optional[str], driver_note: Optional[str], nonce: str) -> str:
-    t = WEB[locale]
+def _alert_buttons(locale: str) -> str:
     labels = ALERT_LABELS[locale]
-    buttons = "".join(
+    return "".join(
         f'<button class="alert {ALERT_TONE[k]}" type="button" value="{k}">'
         f'<svg viewBox="0 0 24 24" aria-hidden="true">{ICONS[k]}</svg>{_e(labels[k])}</button>'
         for k in ALERT_ORDER
     )
+
+
+def vehicle_page(locale: str, token: str, nickname: Optional[str], driver_note: Optional[str], nonce: str) -> str:
+    t = WEB[locale]
+    buttons = _alert_buttons(locale)
     car = f'<div class="car"><b>{_e(t["vehicle"])}</b>{_e(nickname)}</div>' if nickname else ""
     note = f'<div class="note"><b>{_e(t["note"])}:</b> {_e(driver_note)}</div>' if driver_note else ""
     cfg = {
@@ -185,6 +192,55 @@ def vehicle_page(locale: str, token: str, nickname: Optional[str], driver_note: 
     return _shell(t, t["title"], body, nonce, f"/vehicle/{token}?lang={other}")
 
 
+PLATE_SCRIPT = """
+(function(){
+var cfg=JSON.parse(document.getElementById('cfg').textContent);
+var form=document.getElementById('pick'),plate=document.getElementById('plate'),msg=document.getElementById('msg');
+function lock(on){form.querySelectorAll('button.alert').forEach(function(b){b.disabled=on})}
+form.addEventListener('click',function(e){
+  var b=e.target.closest('button.alert');if(!b)return;
+  msg.hidden=true;
+  if(plate.value.replace(/[^a-z0-9]/gi,'').length<4){msg.textContent=cfg.t.plate_short;msg.hidden=false;plate.focus();return}
+  lock(true);
+  fetch('/vehicle/find/alert',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({plate:plate.value,alert_type:b.value})})
+  .then(function(r){
+    lock(false);
+    if(r.ok){form.hidden=true;document.getElementById('done').hidden=false;window.scrollTo(0,0);return}
+    msg.textContent=r.status===429?cfg.t.err_rate:r.status===403?cfg.t.err_blocked:r.status===422?cfg.t.plate_short:cfg.t.err_generic;msg.hidden=false;
+  }).catch(function(){lock(false);msg.textContent=cfg.t.err_generic;msg.hidden=false});
+});
+})();
+"""
+
+
+def _code_form(t: dict) -> str:
+    return (
+        f'<form class="code" action="/vehicle/find" method="get"><input class="text" name="code" required maxlength="20" '
+        f'autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="K7M 4QX" aria-label="{_e(t["find_code"])}">'
+        f'<input type="hidden" name="lang" value="{"pt" if t["lang"].startswith("pt") else "en"}">'
+        f'<button class="go">{_e(t["find_go"])}</button></form>'
+    )
+
+
+def find_page(locale: str, nonce: str, wrong_code: Optional[str]) -> str:
+    """Type the sticker's short code, or report by plate."""
+    t = WEB[locale]
+    cfg = json.dumps({"t": {k: t[k] for k in ("plate_short", "err_rate", "err_blocked", "err_generic")}}, ensure_ascii=False)
+    wrong = f'<div class="msg" role="alert">{_e(t["find_wrong"])}</div>' if wrong_code else ""
+    body = (
+        f'<div id="pick"><h1>{_e(t["find_title"])}</h1><h2>{_e(t["find_code"])}</h2>'
+        f'<p class="hint">{_e(t["find_code_help"])}</p>{_code_form(t)}{wrong}'
+        f'<h2>{_e(t["plate"])}</h2><p class="hint">{_e(t["plate_help"])}</p>'
+        f'<input class="text" id="plate" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false" '
+        f'placeholder="AA-00-AA" aria-label="{_e(t["plate"])}"><div class="msg" id="msg" role="alert" hidden></div>'
+        f'<p class="hint">{_e(t["title"])}</p><div class="grid">{_alert_buttons(locale)}</div></div>'
+        f'<section id="done" hidden><h1>{_e(t["plate_done_title"])}</h1><p class="lead">{_e(t["plate_done"])}</p></section>'
+        f'<script type="application/json" id="cfg">{cfg}</script><script nonce="{nonce}">{PLATE_SCRIPT}</script>'
+    )
+    other = "en" if locale == "pt" else "pt"
+    return _shell(t, t["find_title"], body, nonce, f"/vehicle/find?lang={other}")
+
+
 def not_found_page(locale: str, nonce: str, switch_href: str) -> str:
     t = WEB[locale]
     body = f'<h1>{_e(t["not_found_title"])}</h1><p class="lead">{_e(t["not_found_lead"])}</p>'
@@ -208,5 +264,9 @@ def home_page(locale: str, nonce: str) -> str:
     t = WEB[locale]
     steps = "".join(f"<li>{_e(s)}</li>" for s in t["home_steps"])
     body = f'<h1>{_e(t["home_title"])}</h1><p class="lead">{_e(t["home_lead"])}</p><ol class="steps">{steps}</ol>'
+    body += (
+        f'<h2>{_e(t["find_title"])}</h2><p class="hint">{_e(t["find_code_help"])}</p>{_code_form(t)}'
+        f'<p class="hint"><a href="/vehicle/find?lang={locale}">{_e(t["find_plate_link"])}</a></p>'
+    )
     other = "en" if locale == "pt" else "pt"
     return _shell(t, t["home_title"], body, nonce, f"/?lang={other}")
