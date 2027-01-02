@@ -1,4 +1,4 @@
-from sqlalchemy import Column, String, DateTime, ForeignKey, Boolean, Integer
+from sqlalchemy import Column, String, DateTime, ForeignKey, Boolean, Integer, Text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
 import uuid
@@ -17,9 +17,12 @@ class PushToken(Base):
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     device_id = Column(UUID(as_uuid=True), ForeignKey("devices.id", ondelete="CASCADE"), nullable=False)
     
-    # Push token (Expo/Firebase)
-    token = Column(String(255), unique=True, nullable=False)
-    platform = Column(String(20), nullable=False)  # ios, android
+    # Expo push token, or the address of a browser subscription
+    token = Column(Text, unique=True, nullable=False)
+    platform = Column(String(20), nullable=False)  # ios, android, web
+    # Browser subscriptions only: the keys messages are encrypted with
+    p256dh = Column(String(100), nullable=True)
+    auth = Column(String(40), nullable=True)
     
     # Status
     is_active = Column(Boolean, default=True)

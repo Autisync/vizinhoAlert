@@ -1,11 +1,12 @@
 import React, { memo, useState } from "react";
-import { View, Text, Pressable, ActivityIndicator, Alert as RNAlert } from "react-native";
+import { View, Text, Pressable, ActivityIndicator } from "react-native";
 import { Alert } from "@/types/alerts";
 import { ALERT_COLORS, ALERT_TYPE_CONFIGS, normalizeAlertType } from "@/lib/constants/alertTypes";
 import { AlertIcon } from "@/components/AlertIcon";
 import { COLORS, FONT } from "@/components/ui";
 import { formatTimeAgo, formatCountdown } from "@/lib/format";
 import { acknowledgeAlert, resolveAlert, reportAlert } from "@/lib/api";
+import { showDialog } from "@/lib/dialog";
 import { useT, type I18nKey } from "@/lib/i18n";
 
 interface AlertCardProps {
@@ -43,14 +44,14 @@ function AlertCardInner({ alert, onChange, highlighted }: AlertCardProps) {
       const fn = action === "acknowledge" ? acknowledgeAlert : action === "resolve" ? resolveAlert : reportAlert;
       onChange?.(await fn(alert.id));
     } catch (error: any) {
-      RNAlert.alert(t("card.updateFailed"), error?.message ?? t("common.tryAgain"));
+      showDialog(t("card.updateFailed"), error?.message ?? t("common.tryAgain"));
     } finally {
       setBusy(null);
     }
   };
 
   const confirmReport = () => {
-    RNAlert.alert(t("card.reportTitle"), t("card.reportBody"), [
+    showDialog(t("card.reportTitle"), t("card.reportBody"), [
       { text: t("common.cancel"), style: "cancel" },
       { text: t("card.report"), style: "destructive", onPress: () => run("report") },
     ]);
@@ -123,7 +124,7 @@ function ActionButton({
       disabled={busy}
       accessibilityRole="button"
       accessibilityLabel={label}
-      className={`flex-1 py-3 rounded-lg items-center justify-center ${primary ? "bg-info" : "bg-border"}`}
+      className={`flex-auto px-2 py-3 rounded-lg items-center justify-center ${primary ? "bg-info" : "bg-border"}`}
     >
       {busy ? (
         <ActivityIndicator size="small" color={primary ? COLORS.background : COLORS.foreground} />

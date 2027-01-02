@@ -17,6 +17,7 @@ from app.core.rate_limiter import limiter
 from app.services.cleanup_service import cleanup_loop
 from app.web.admin import router as admin_router
 from app.web.routes import render_home, router as web_router
+from app.web.webapp import router as webapp_router
 
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -75,6 +76,8 @@ app.include_router(api_router, prefix="/api/v1")
 # Web scan page: https://<host>/vehicle/<token>, opened from the sticker's QR code.
 app.include_router(web_router)
 app.include_router(admin_router)
+# The owner app for browsers: https://<host>/app/
+app.include_router(webapp_router)
 
 
 @app.get("/")

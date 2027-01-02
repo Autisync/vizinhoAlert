@@ -9,7 +9,7 @@ import {
   Ban,
   Bell,
   LucideIcon,
-} from "lucide-react-native";
+} from "@/components/icons";
 
 const iconMap: Record<string, LucideIcon> = {
   lightbulb: Lightbulb,

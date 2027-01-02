@@ -1,15 +1,18 @@
 import React, { useCallback, useState } from "react";
-import { View, Text, ScrollView, Pressable, ActivityIndicator, Linking, Alert as RNAlert } from "react-native";
+import { View, Text, ScrollView, Pressable, ActivityIndicator, Linking } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
 import Constants from "expo-constants";
-import { BellOff, Info, Shield, Trash2 } from "lucide-react-native";
+import { Info, Shield, Trash2 } from "@/components/icons";
 
 import { deleteMyData, getOrCreateDeviceId, updateDeviceLocale } from "@/lib/api";
-import { notificationsBlocked } from "@/lib/pushNotifications";
+import { enableNotifications, notificationState, type NotificationState } from "@/lib/pushNotifications";
 import { ALERT_EXPIRY_DAYS } from "@/types/alerts";
+import { NotificationBanner } from "@/components/NotificationBanner";
+import { WebAppSection } from "@/components/WebAppSection";
 import { BackupEmailSection } from "@/components/BackupEmailSection";
 import { COLORS, FONT, Section, SegmentedControl } from "@/components/ui";
+import { showDialog } from "@/lib/dialog";
 import { getLocale, getLocaleOverride, setLocale, useT, type Locale } from "@/lib/i18n";
 
 const APP_VERSION = Constants.expoConfig?.version ?? "1.0.0";
@@ -34,14 +37,14 @@ export default function SettingsScreen() {
   const t = useT();
   const router = useRouter();
   const [deviceId, setDeviceId] = useState("");
-  const [pushBlocked, setPushBlocked] = useState(false);
+  const [push, setPush] = useState<NotificationState>("on");
   const [deleting, setDeleting] = useState(false);
   const [lang, setLang] = useState<LangChoice>(getLocaleOverride() ?? "auto");
 
   useFocusEffect(
     useCallback(() => {
       getOrCreateDeviceId().then(setDeviceId);
-      notificationsBlocked().then(setPushBlocked);
+      notificationState().then(setPush);
     }, [])
   );
 
@@ -53,7 +56,7 @@ export default function SettingsScreen() {
   };
 
   const confirmDelete = () => {
-    RNAlert.alert(t("settings.deleteTitle"), t("settings.deleteBody"), [
+    showDialog(t("settings.deleteTitle"), t("settings.deleteBody"), [
       { text: t("common.cancel"), style: "cancel" },
       {
         text: t("settings.deleteConfirm"),
@@ -62,10 +65,10 @@ export default function SettingsScreen() {
           setDeleting(true);
           try {
             await deleteMyData();
-            RNAlert.alert(t("settings.deleted"), t("settings.deletedBody"));
+            showDialog(t("settings.deleted"), t("settings.deletedBody"));
             router.replace("/");
           } catch (error: any) {
-            RNAlert.alert(t("settings.deleteFailed"), error?.message ?? t("common.tryAgain"));
+            showDialog(t("settings.deleteFailed"), error?.message ?? t("common.tryAgain"));
           } finally {
             setDeleting(false);
           }
@@ -77,19 +80,9 @@ export default function SettingsScreen() {
   return (
     <SafeAreaView className="flex-1 bg-background" edges={["bottom"]}>
       <ScrollView className="flex-1" contentContainerStyle={{ padding: 16, paddingTop: 24 }}>
-        {pushBlocked ? (
-          <Pressable
-            onPress={() => Linking.openSettings()}
-            accessibilityRole="button"
-            className="bg-warning/15 border border-warning/40 rounded-xl p-4 mb-8 flex-row items-start"
-          >
-            <BellOff size={20} color={COLORS.warning} />
-            <View className="flex-1 ml-3">
-              <Text className="text-foreground text-sm font-medium mb-1">{t("settings.notificationsOff")}</Text>
-              <Text className="text-muted text-sm">{t("settings.notificationsOffBody")}</Text>
-            </View>
-          </Pressable>
-        ) : null}
+        <View className="mb-4">
+          <NotificationBanner state={push} onPress={() => enableNotifications().then(setPush)} />
+        </View>
 
         <Section title={t("settings.language")}>
           <SegmentedControl<LangChoice>
@@ -121,6 +114,8 @@ export default function SettingsScreen() {
             </Pressable>
           </View>
         </Section>
+
+        <WebAppSection />
 
         <BackupEmailSection />
 

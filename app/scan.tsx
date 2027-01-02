@@ -1,12 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { View, Text, Pressable, Alert as RNAlert, Linking, ScrollView } from "react-native";
+import { View, Text, Pressable, Linking, Platform, ScrollView } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { CameraView, useCameraPermissions } from "expo-camera";
 import * as Location from "expo-location";
 import * as Haptics from "expo-haptics";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { X, Camera } from "lucide-react-native";
+import { X, Camera } from "@/components/icons";
 
 import { AlertType } from "@/lib/constants/alertTypes";
 import { alertByPlate, createAlert, findByCode } from "@/lib/api";
@@ -15,7 +14,9 @@ import type { AlertDelivery } from "@/types/alerts";
 import { extractQrToken } from "@/lib/qrToken";
 import { AlertTypeSelectorModal } from "@/components/AlertTypeSelectorModal";
 import { BroadcastSuccessModal } from "@/components/BroadcastSuccessModal";
+import { QrCamera, useCameraPermissions } from "@/components/QrCamera";
 import { Button, COLORS, Field, FONT } from "@/components/ui";
+import { showDialog } from "@/lib/dialog";
 import { useT } from "@/lib/i18n";
 
 const SHARE_LOCATION_KEY = "@vizinhoalert:share_location";
@@ -78,6 +79,9 @@ export default function ScanScreen() {
     if (token) openPicker(token);
   }, [params.token, openPicker]);
 
+  // Opened straight from a link or a reload: there is nothing to go back to.
+  const goBack = () => (router.canGoBack() ? router.back() : router.replace("/"));
+
   const reset = () => {
     scannedRef.current = false;
     setScannedToken(null);
@@ -91,7 +95,7 @@ export default function ScanScreen() {
       if (token) openPicker(token);
       else setCodeErr(t("scan.codeWrong"));
     } catch (error: any) {
-      RNAlert.alert(t("scan.codeFailed"), error?.message ?? t("common.tryAgain"));
+      showDialog(t("scan.codeFailed"), error?.message ?? t("common.tryAgain"));
     } finally {
       setFinding(false);
     }
@@ -102,7 +106,7 @@ export default function ScanScreen() {
     setPickerVisible(true);
   };
 
-  const handleBarCodeScanned = ({ data }: { data: string }) => {
+  const handleBarCodeScanned = (data: string) => {
     if (scannedRef.current) return; // the camera fires many times per second
     const token = extractQrToken(data);
     if (token) {
@@ -111,7 +115,7 @@ export default function ScanScreen() {
       return;
     }
     scannedRef.current = true;
-    RNAlert.alert(t("scan.notOursTitle"), t("scan.notOursBody"), [{ text: "OK", onPress: reset }]);
+    showDialog(t("scan.notOursTitle"), t("scan.notOursBody"), [{ text: "OK", onPress: reset }]);
   };
 
   const changeShareLocation = (value: boolean) => {
@@ -144,7 +148,7 @@ export default function ScanScreen() {
     } catch (error: any) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
       setPickerVisible(false);
-      RNAlert.alert(t("scan.failed"), error?.message ?? t("common.tryAgain"));
+      showDialog(t("scan.failed"), error?.message ?? t("common.tryAgain"));
       reset();
     } finally {
       setSending(false);
@@ -248,16 +252,20 @@ export default function ScanScreen() {
         </Text>
         <Text className="text-muted text-center text-base mb-8">{t("scan.cameraBody")}</Text>
         <View className="w-full mb-3">
-          {permission.canAskAgain ? (
+          {Platform.OS === "web" && !permission.canAskAgain ? (
+            <Button label={t("scan.manual")} onPress={() => setManual(true)} />
+          ) : permission.canAskAgain ? (
             <Button label={t("scan.cameraGrant")} onPress={requestPermission} />
           ) : (
             <Button label={t("scan.cameraSettings")} onPress={() => Linking.openSettings()} />
           )}
         </View>
-        <Pressable onPress={() => setManual(true)} className="py-3" accessibilityRole="button">
-          <Text className="text-info text-base">{t("scan.manual")}</Text>
-        </Pressable>
-        <Pressable onPress={() => router.back()} className="py-3" accessibilityRole="button">
+        {Platform.OS === "web" && !permission.canAskAgain ? null : (
+          <Pressable onPress={() => setManual(true)} className="py-3" accessibilityRole="button">
+            <Text className="text-info text-base">{t("scan.manual")}</Text>
+          </Pressable>
+        )}
+        <Pressable onPress={goBack} className="py-3" accessibilityRole="button">
           <Text className="text-muted text-base">{t("scan.back")}</Text>
         </Pressable>
       </SafeAreaView>
@@ -266,12 +274,7 @@ export default function ScanScreen() {
 
   return (
     <View className="flex-1 bg-black">
-      <CameraView
-        style={{ flex: 1 }}
-        facing="back"
-        barcodeScannerSettings={{ barcodeTypes: ["qr"] }}
-        onBarcodeScanned={pickerVisible || successVisible ? undefined : handleBarCodeScanned}
-      />
+      <QrCamera onScan={pickerVisible || successVisible ? undefined : handleBarCodeScanned} />
 
       <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }} pointerEvents="box-none">
         <SafeAreaView className="flex-1" pointerEvents="box-none">
@@ -285,7 +288,7 @@ export default function ScanScreen() {
               </Text>
             </View>
             <Pressable
-              onPress={() => router.back()}
+              onPress={goBack}
               accessibilityRole="button"
               accessibilityLabel={t("scan.back")}
               className="w-11 h-11 rounded-full bg-black/50 items-center justify-center"

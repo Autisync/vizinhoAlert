@@ -1,4 +1,5 @@
 import os
+import re
 import uuid
 from datetime import timedelta
 
@@ -43,6 +44,8 @@ class FakeExpo:
     """Stands in for httpx.AsyncClient inside push_service and records what was sent."""
     sent: list = []
     tickets: list = []
+    web: list = []
+    web_status = 201
 
     def __init__(self, *a, **kw):
         pass
@@ -53,7 +56,10 @@ class FakeExpo:
     async def __aexit__(self, *exc):
         return False
 
-    async def post(self, url, json=None, headers=None):
+    async def post(self, url, json=None, headers=None, content=None):
+        if content is not None:   # a browser's push service
+            FakeExpo.web.append((url, content, headers))
+            return httpx.Response(FakeExpo.web_status)
         FakeExpo.sent.append(json)
         tickets = FakeExpo.tickets or [{"status": "ok", "id": "t"} for _ in json]
         return httpx.Response(200, json={"data": tickets})
@@ -63,6 +69,8 @@ class FakeExpo:
 def fake_expo(monkeypatch):
     FakeExpo.sent = []
     FakeExpo.tickets = []
+    FakeExpo.web = []
+    FakeExpo.web_status = 201
     monkeypatch.setattr(push_service, "http_client_factory", FakeExpo)
     return FakeExpo
 
@@ -251,7 +259,7 @@ async def web():
 async def test_migrations_recorded():
     async with async_session_maker() as db:
         versions = set((await db.execute(text("SELECT version FROM schema_migrations"))).scalars().all())
-    assert {"001_initial_schema", "002_web_alerts_locale_notes", "003_recovery_code_delivery", "004_codes_members_email", "005_short_codes_plates_admin"} <= versions
+    assert {"001_initial_schema", "002_web_alerts_locale_notes", "003_recovery_code_delivery", "004_codes_members_email", "005_short_codes_plates_admin", "006_web_push"} <= versions
 
 
 async def test_owner_gets_push_in_their_language(client, fake_expo):
@@ -342,7 +350,7 @@ async def test_status_key_never_leaks_to_owner(client, web):
 async def test_browser_root_gets_landing_page(web):
     r = await web.get("/", headers={"Accept": "text/html"})
     assert r.status_code == 200 and "VizinhoAlert" in r.text
-    assert (await web.get("/")).json()["version"] == "1.3.0"
+    assert (await web.get("/")).json()["version"] == "1.4.0"
 
 
 async def test_sender_is_told_when_owner_cannot_be_reached(client, web, fake_expo):
@@ -549,6 +557,43 @@ async def test_plate_alerts_do_not_count_towards_other_limits(client):
                    for _ in range(settings.RATE_LIMIT_ALERTS_PER_HOUR))
         await db.commit()
     assert (await send_alert(client, sender, token)).status_code == 201
+
+
+async def test_owner_gets_alerts_in_the_browser(client, fake_expo):
+    import json
+    import http_ece
+    import jwt
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from app.services.web_push import _raw, b64decode, b64encode
+    owner, vehicle = await owner_with_vehicle(client)
+    browser, secret = ec.generate_private_key(ec.SECP256R1()), b"0123456789abcdef"
+    endpoint = "https://fcm.googleapis.com/fcm/send/" + "x" * 300
+    sub = {"endpoint": endpoint, "expirationTime": None, "keys": {"p256dh": b64encode(_raw(browser)), "auth": b64encode(secret)}}
+    for bad in ("http://fcm.googleapis.com/x", "https://169.254.169.254/x", "https://evilpush.apple.com/x",
+                "https://fcm.googleapis.com.evil.com/x", "https://fcm.googleapis.com:8000/x", "https://a@fcm.googleapis.com/x"):
+        assert (await client.post("/push/web", json={**sub, "endpoint": bad}, headers=owner)).status_code == 422, bad
+    assert (await client.post("/push/web", json={**sub, "keys": {"p256dh": "AAAA", "auth": "AAAA"}}, headers=owner)).status_code == 422
+    assert (await client.post("/push/web", json=sub)).status_code in (401, 403)
+    for _ in range(2):   # the web app sends it again on every visit
+        assert (await client.post("/push/web", json=sub, headers=owner)).status_code == 201
+
+    sender = await register(client)
+    alert = (await send_alert(client, sender, vehicle["qr_code_token"])).json()
+    assert alert["delivery"] == "sent" and fake_expo.sent == []
+    url, content, headers = fake_expo.web.pop()
+    assert url == endpoint and b"Blue Clio" not in content
+    message = json.loads(http_ece.decrypt(content, private_key=browser, auth_secret=secret, version="aes128gcm"))
+    assert "Blue Clio" in message["title"] and message["data"]["alert_id"] == alert["id"]
+    token, key = re.fullmatch(r"vapid t=(\S+), k=(\S+)", headers["Authorization"]).groups()
+    assert key == (await client.get("/push/web-key")).json()["public_key"]
+    public = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), b64decode(key))
+    assert jwt.decode(token, public, algorithms=["ES256"], audience="https://fcm.googleapis.com")["sub"].startswith("https://")
+
+    fake_expo.web_status = 410   # notifications turned off in the browser
+    alert = (await send_alert(client, await register(client), vehicle["qr_code_token"])).json()
+    assert alert["delivery"] == "failed" and len(fake_expo.web) == 1
+    await send_alert(client, await register(client), vehicle["qr_code_token"])
+    assert len(fake_expo.web) == 1   # not tried again
 
 
 async def test_plate_rules(client):
@@ -868,3 +913,33 @@ async def test_simultaneous_registrations_respect_the_cap(client, monkeypatch):
         *(client.post("/vehicles", json={}, headers=owner) for _ in range(4))
     )
     assert sorted(r.status_code for r in results) == [201, 400, 400, 400]
+
+
+async def test_home_page_and_web_app(web):
+    for lang, text in (("pt", "Um vizinho avisa-o"), ("en", "A neighbour tells you")):
+        r = await web.get("/", params={"lang": lang}, headers={"Accept": "text/html"})
+        assert r.status_code == 200 and text in r.text and "/app/" in r.text
+        for name in set(re.findall(r"/static/[^\"')]+", r.text)):
+            assert (await web.get(name)).status_code == 200, name
+    assert (await web.get("/", headers={"Accept": "application/json"})).json()["status"] == "operational"
+    assert (await web.get("/static/space-grotesk-LICENSE.txt")).status_code == 404
+    assert (await web.get("/static/..%2Flanding.py")).status_code == 404
+
+    assert (await web.get("/app?tab=sent")).headers["location"] == "/app/?tab=sent"
+    page = await web.get("/app/vehicles")   # the app's own address: the app decides what to show
+    assert "script-src 'self';" in page.headers["content-security-policy"] and page.headers["cache-control"] == "no-cache"
+    script = re.search(r'src="(/app/_expo/[^"]+)"', page.text).group(1)
+    r = await web.get(script)
+    assert "immutable" in r.headers["cache-control"] and r.headers["content-encoding"] == "gzip" and len(r.content) > 500_000
+    worker = await web.get("/app/sw.js")
+    assert worker.headers["content-type"].startswith("text/javascript") and worker.headers["cache-control"] == "no-cache"
+    for missing in ("/app/nope.js", "/app/SOURCE.txt", "/app/..%2Fapp%2Fmain.py"):
+        assert (await web.get(missing)).status_code == 404, missing
+
+
+def test_web_app_is_built_from_the_current_code():
+    import runpy
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2]
+    current = runpy.run_path(str(root / "scripts/source-hash.py"))["source_hash"]()
+    assert (root / "backend/webapp/SOURCE").read_text().strip() == current, "Run `npm run build:web` and commit backend/webapp"

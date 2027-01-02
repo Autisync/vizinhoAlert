@@ -1,10 +1,11 @@
 import React, { useCallback, useState } from "react";
-import { View, Text, Alert as RNAlert } from "react-native";
+import { View, Text } from "react-native";
 import { useFocusEffect } from "expo-router";
 
 import { fetchBackupEmail, removeBackupEmail, setBackupEmail, verifyBackupEmail } from "@/lib/api";
 import type { BackupEmail } from "@/types/alerts";
 import { Button, Field, Section } from "@/components/ui";
+import { showDialog } from "@/lib/dialog";
 import { useT } from "@/lib/i18n";
 
 /** Optional address used when a push can't be sent. Hidden unless the server can send email. */
@@ -27,7 +28,7 @@ export function BackupEmailSection() {
       setSaved(await request());
       setCode("");
     } catch (error: any) {
-      RNAlert.alert(t("settings.emailFailed"), error?.message ?? t("common.tryAgain"));
+      showDialog(t("settings.emailFailed"), error?.message ?? t("common.tryAgain"));
     } finally {
       setBusy(false);
     }

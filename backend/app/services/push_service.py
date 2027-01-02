@@ -12,6 +12,7 @@ from app.core.i18n import alert_message, status_update
 from app.models.alert import Alert
 from app.models.device import Device
 from app.models.push_token import PushToken
+from app.services import web_push
 
 
 log = logging.getLogger("vizinhoalert.push")
@@ -24,6 +25,7 @@ MAX_TOKEN_FAILURES = 5
 
 # Swapped out in tests.
 http_client_factory = httpx.AsyncClient
+
 
 def build_messages(tokens: List[PushToken], title: str, body: str, data: dict) -> List[dict]:
     return [
@@ -62,34 +64,56 @@ def apply_tickets(tokens: List[PushToken], tickets: List[dict]) -> int:
     return accepted
 
 
-async def send_to_device(db: AsyncSession, device_id: uuid.UUID, title: str, body: str, data: dict) -> bool:
-    """Push one message to every active token of a device. True if Expo accepted any."""
-    result = await db.execute(
-        select(PushToken).where(PushToken.device_id == device_id, PushToken.is_active.is_(True))
-    )
-    tokens = list(result.scalars().all())
-    if not tokens:
-        return False
-
+async def _send_expo(client, tokens: List[PushToken], title: str, body: str, data: dict) -> int:
     headers = {"Accept": "application/json", "Content-Type": "application/json"}
     if settings.EXPO_ACCESS_TOKEN:
         headers["Authorization"] = f"Bearer {settings.EXPO_ACCESS_TOKEN}"
-
-    try:
-        async with http_client_factory(timeout=10.0) as client:
-            response = await client.post(EXPO_PUSH_URL, json=build_messages(tokens, title, body, data), headers=headers)
-    except httpx.HTTPError as exc:
-        log.warning("push send failed: %s", exc)
-        return False
-
+    response = await client.post(EXPO_PUSH_URL, json=build_messages(tokens, title, body, data), headers=headers)
     if response.status_code != 200:
         log.warning("push send rejected: HTTP %s %s", response.status_code, response.text[:200])
-        return False
-
+        return 0
     tickets = (response.json() or {}).get("data") or []
     if isinstance(tickets, dict):  # a single message gets a single ticket object
         tickets = [tickets]
-    return apply_tickets(tokens, tickets) > 0
+    return apply_tickets(tokens, tickets)
+
+
+async def _send_web(client, token: PushToken, title: str, body: str, data: dict) -> int:
+    content, headers = web_push.build_request(
+        token.token, token.p256dh, token.auth, {"title": title, "body": body, "data": data}
+    )
+    response = await client.post(token.token, content=content, headers=headers)
+    if response.status_code in (200, 201, 202, 204):
+        ticket = {"status": "ok"}
+    else:
+        # 404 and 410: the owner turned notifications off or cleared the browser.
+        gone = response.status_code in (404, 410)
+        ticket = {
+            "status": "error",
+            "message": f"HTTP {response.status_code} {response.text[:200]}",
+            "details": {"error": "DeviceNotRegistered"} if gone else {},
+        }
+    return apply_tickets([token], [ticket])
+
+
+async def send_to_device(db: AsyncSession, device_id: uuid.UUID, title: str, body: str, data: dict) -> bool:
+    """Push one message to every active token of a device. True if a push service accepted any."""
+    tokens = (await db.execute(
+        select(PushToken).where(PushToken.device_id == device_id, PushToken.is_active.is_(True))
+    )).scalars().all()
+    phones = [t for t in tokens if t.platform != "web"]
+    sends = [(_send_web, t) for t in tokens if t.platform == "web"]
+    if phones:
+        sends.append((_send_expo, phones))
+
+    accepted = 0
+    for send, target in sends:  # one service failing must not stop the others
+        try:
+            async with http_client_factory(timeout=10.0) as client:
+                accepted += await send(client, target, title, body, data)
+        except httpx.HTTPError as exc:
+            log.warning("push send failed: %s", type(exc).__name__)
+    return accepted > 0
 
 
 async def send_push_notification(

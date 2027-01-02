@@ -140,7 +140,7 @@ def _shell(t: dict, title: str, body: str, nonce: str, switch_href: str) -> str:
     return (
         f'<!doctype html><html lang="{t["lang"]}"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
-        '<meta name="robots" content="noindex"><meta name="theme-color" content="#1a1d23">'
+        '<meta name="robots" content="noindex"><link rel="icon" href="/app/icon-192.png"><meta name="theme-color" content="#1a1d23">'
         f'<title>{_e(title)} · VizinhoAlert</title><style nonce="{nonce}">{CSS}</style></head><body><main>'
         f'<header>{LOGO}<span class="brand">VizinhoAlert</span>'
         f'<a class="lang" href="{_e(switch_href)}">{_e(t["switch"])}</a></header>'
@@ -258,15 +258,3 @@ def privacy_page(locale: str, nonce: str) -> str:
     t = WEB[locale]
     other = "en" if locale == "pt" else "pt"
     return _shell(t, t["privacy"], privacy_body(locale), nonce, f"/privacy?lang={other}")
-
-
-def home_page(locale: str, nonce: str) -> str:
-    t = WEB[locale]
-    steps = "".join(f"<li>{_e(s)}</li>" for s in t["home_steps"])
-    body = f'<h1>{_e(t["home_title"])}</h1><p class="lead">{_e(t["home_lead"])}</p><ol class="steps">{steps}</ol>'
-    body += (
-        f'<h2>{_e(t["find_title"])}</h2><p class="hint">{_e(t["find_code_help"])}</p>{_code_form(t)}'
-        f'<p class="hint"><a href="/vehicle/find?lang={locale}">{_e(t["find_plate_link"])}</a></p>'
-    )
-    other = "en" if locale == "pt" else "pt"
-    return _shell(t, t["home_title"], body, nonce, f"/?lang={other}")

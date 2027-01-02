@@ -3,7 +3,7 @@
  */
 import React from "react";
 import { ActivityIndicator, Pressable, Text, View, TextInput } from "react-native";
-import type { LucideIcon } from "lucide-react-native";
+import type { LucideIcon } from "@/components/icons";
 
 export const COLORS = {
   background: "#1a1d23",

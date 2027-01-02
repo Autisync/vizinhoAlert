@@ -178,9 +178,6 @@ WEB = {
         "footer": "VizinhoAlert: avisos entre vizinhos, sem trocar contactos.",
         "get_sticker": "Quero um autocolante para o meu carro",
         "switch": "English",
-        "home_title": "Avisos entre vizinhos, sem trocar contactos",
-        "home_lead": "Cole o autocolante VizinhoAlert no carro. Quem vir as luzes acesas, uma janela aberta ou risco de reboque avisa-o num toque, sem saber o seu nome ou número.",
-        "home_steps": ["Registe o carro na app. A matrícula é opcional.", "Imprima o autocolante ou ative um já impresso.", "Os vizinhos leem o código com a câmara e escolhem o aviso."],
     },
     "en": {
         "lang": "en",
@@ -226,8 +223,5 @@ WEB = {
         "footer": "VizinhoAlert: neighbours alerting each other, no contact details shared.",
         "get_sticker": "Get a sticker for my car",
         "switch": "Português",
-        "home_title": "Neighbours alerting each other, no contact details shared",
-        "home_lead": "Put a VizinhoAlert sticker on your car. Anyone who sees the lights on, a window open or a towing risk can tell you in one tap, without knowing your name or number.",
-        "home_steps": ["Register your car in the app. The plate is optional.", "Print the sticker or activate a pre-printed one.", "Neighbours scan it with their camera and pick the alert."],
     },
 }
