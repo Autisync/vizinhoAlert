@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { View, Text, FlatList, RefreshControl, Pressable } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { Logo } from "@/components/Logo";
 import { Bell, Car, QrCode, Send, Settings } from "@/components/icons";
 
 import { Alert, SentAlert } from "@/types/alerts";
@@ -122,9 +123,7 @@ export default function HomeScreen() {
     <SafeAreaView className="flex-1 bg-background">
       <View className="flex-row items-center justify-between px-4 py-4 border-b border-border">
         <View>
-          <Text className="text-foreground text-2xl font-bold" style={FONT.bold}>
-            VizinhoAlert
-          </Text>
+          <Logo />
           <Text className="text-muted text-xs" style={FONT.mono}>
             {t("home.subtitle")}
           </Text>

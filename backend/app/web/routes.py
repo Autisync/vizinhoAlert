@@ -4,7 +4,6 @@ the owner without installing anything. The browser gets an anonymous device thro
 a cookie, and all the app's anti-abuse rules apply, plus tighter limits per IP.
 """
 import secrets
-from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -25,6 +24,7 @@ from app.schemas.vehicle import PlateRequest
 from app.services import alert_service
 from app.services.short_codes import find_token
 from app.web.landing import home_page
+from app.web.static_files import STATIC, STATIC_TYPES, static_url
 from app.web.page import find_page as find_page_html, inactive_page, not_found_page, privacy_page, vehicle_page
 
 
@@ -43,7 +43,7 @@ def _locale(request: Request, lang: Optional[str]) -> str:
 def _secure_headers(response: Response, nonce: str) -> Response:
     response.headers["Content-Security-Policy"] = (
         f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; "
-        "img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+        "img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
     )
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
@@ -65,18 +65,17 @@ def render_home(request: Request, lang: Optional[str] = None) -> HTMLResponse:
     return _html(home_page(_locale(request, lang), nonce), nonce)
 
 
-STATIC = Path(__file__).resolve().parent / "static"
-STATIC_TYPES = {".woff2": "font/woff2", ".webp": "image/webp", ".jpg": "image/jpeg"}
-
-
 @router.get("/static/{name:path}")
-async def static_file(name: str):
+async def static_file(name: str, v: Optional[str] = Query(None, max_length=20)):
     """The home page's font and pictures."""
     path = (STATIC / name).resolve()
     if not path.is_relative_to(STATIC) or path.suffix not in STATIC_TYPES or not path.is_file():
         raise HTTPException(status_code=404, detail="Not Found")
+    # static_url() puts the content's fingerprint in the address, so a changed file has a new address.
+    current = v is not None and static_url(name).endswith(f"?v={v}")
     return FileResponse(path, media_type=STATIC_TYPES[path.suffix], headers={
-        "Cache-Control": "public, max-age=86400", "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "public, max-age=31536000, immutable" if current else "public, max-age=3600",
+        "X-Content-Type-Options": "nosniff",
     })
 
 

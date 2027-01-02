@@ -13,7 +13,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
 
 FOLDER = Path(__file__).resolve().parents[2] / "webapp"
-TYPES = {".webmanifest": "application/manifest+json", ".ttf": "font/ttf", ".js": "text/javascript"}
+TYPES = {".webmanifest": "application/manifest+json", ".ttf": "font/ttf", ".js": "text/javascript", ".woff2": "font/woff2"}
 CSP = (
     # React Native's browser version writes its styles into the page, hence unsafe-inline for styles only.
     "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
@@ -28,6 +28,7 @@ router = APIRouter(prefix="/app", include_in_schema=False)
 class File:
     body: bytes
     zipped: bytes | None
+    brotli: bytes | None
     media_type: str
     forever: bool  # the name changes with the content
 
@@ -38,19 +39,21 @@ def files() -> dict[str, File]:
     found = {}
     for path in FOLDER.rglob("*") if FOLDER.is_dir() else ():
         name = path.relative_to(FOLDER).as_posix()
-        if not path.is_file() or name == "SOURCE":
+        if not path.is_file() or name == "SOURCE" or path.suffix == ".br":
             continue
         body = path.read_bytes()
         small = gzip.compress(body, 9) if path.suffix in (".js", ".css", ".html", ".ttf", ".webmanifest") else None
+        brotli = path.with_name(path.name + ".br")   # made by scripts/build-web.sh
         found[name] = File(
-            body, small, TYPES.get(path.suffix) or mimetypes.guess_type(name)[0] or "application/octet-stream",
-            name.startswith(("_expo/static/", "assets/")),
+            body, small, small and brotli.read_bytes() if brotli.is_file() else None, TYPES.get(path.suffix) or mimetypes.guess_type(name)[0] or "application/octet-stream",
+            name.startswith(("_expo/static/", "assets/", "fonts/")),
         )
     return found
 
 
 def _send(request: Request, file: File) -> Response:
-    zipped = file.zipped if "gzip" in request.headers.get("accept-encoding", "") else None
+    accepted = {part.split(";")[0].strip() for part in request.headers.get("accept-encoding", "").split(",")}
+    encoding, body = next(((name, data) for name, data in (("br", file.brotli), ("gzip", file.zipped)) if data and name in accepted), (None, file.body))
     headers = {
         "Cache-Control": "public, max-age=31536000, immutable" if file.forever else "no-cache",
         "Content-Security-Policy": CSP,
@@ -59,9 +62,15 @@ def _send(request: Request, file: File) -> Response:
         "Vary": "Accept-Encoding",
         "X-Content-Type-Options": "nosniff",
     }
-    if zipped is not None:
-        headers["Content-Encoding"] = "gzip"
-    return Response(file.body if zipped is None else zipped, media_type=file.media_type, headers=headers)
+    if encoding:
+        headers["Content-Encoding"] = encoding
+    return Response(body, media_type=file.media_type, headers=headers)
+
+
+@lru_cache(maxsize=1)
+def app_script() -> str:
+    """The address of the app's main script, for the home page to fetch ahead."""
+    return next((f"/app/{name}" for name in files() if name.startswith("_expo/static/js/web/entry-")), "")
 
 
 @router.get("")

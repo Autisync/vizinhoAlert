@@ -1,3 +1,4 @@
+import json
 import os
 import re
 import uuid
@@ -920,12 +921,22 @@ async def test_home_page_and_web_app(web):
     for lang, text in (("pt", "Deixou as luzes acesas?"), ("en", "Left your lights on?")):
         r = await web.get("/", params={"lang": lang}, headers={"Accept": "text/html"})
         assert r.status_code == 200 and text in r.text and "/app/" in r.text
-        for name in set(re.findall(r"/static/[\w/-]+\.\w+", r.text)):
+        for name in set(re.findall(r"(?<=[\"(])/static/[\w/-]+\.\w+", r.text)):
             assert (await web.get(name)).status_code == 200, name
     assert (await web.get("/", headers={"Accept": "application/json"})).json()["status"] == "operational"
-    from app.web import landing
-    for folder in ("wide", "phone"):   # every picture of the opening walk
-        assert len(list((Path(landing.__file__).parent / "static/walk" / folder).glob("*.webp"))) == landing.FRAMES
+    for flag in ("Português", "English"):
+        assert f'aria-label="{flag}"' in r.text
+    # The opening: a description, then every picture it lists.
+    for name in ("wide", "phone"):
+        address = re.search(rf"/static/walk/{name}\.bin\?v=\w+", r.text).group(0)
+        pack = await web.get(address)
+        assert "immutable" in pack.headers["cache-control"] and "content-encoding" not in pack.headers
+        assert "immutable" not in (await web.get(address[:-3] + "xyz")).headers["cache-control"]
+        start = 4 + int.from_bytes(pack.content[:4], "little")
+        about = json.loads(pack.content[4:start])
+        assert start + sum(about["size"]) == len(pack.content)
+        assert sorted(about["order"]) == list(range(len(about["at"]))) and len(about["code"]) == len(about["at"])
+        assert pack.content[start + 4:start + 12] == b"ftypavif"
     assert (await web.get("/static/space-grotesk-LICENSE.txt")).status_code == 404
     assert (await web.get("/static/..%2Flanding.py")).status_code == 404
 
@@ -933,8 +944,14 @@ async def test_home_page_and_web_app(web):
     page = await web.get("/app/vehicles")   # the app's own address: the app decides what to show
     assert "script-src 'self';" in page.headers["content-security-policy"] and page.headers["cache-control"] == "no-cache"
     script = re.search(r'src="(/app/_expo/[^"]+)"', page.text).group(1)
-    r = await web.get(script)
+    r = await web.get(script, headers={"Accept-Encoding": "gzip"})
     assert "immutable" in r.headers["cache-control"] and r.headers["content-encoding"] == "gzip" and len(r.content) > 500_000
+    small = await web.get(script, headers={"Accept-Encoding": "br"})
+    assert small.headers["content-encoding"] == "br"
+    plain = await web.get(script, headers={"Accept-Encoding": "identity"})
+    assert "content-encoding" not in plain.headers and len(plain.content) == len(r.content)
+    assert (await web.get("/", headers={"Accept": "text/html"})).text.count(script) == 1   # fetched ahead
+    assert (await web.get(script + ".br")).status_code == 404
     worker = await web.get("/app/sw.js")
     assert worker.headers["content-type"].startswith("text/javascript") and worker.headers["cache-control"] == "no-cache"
     for missing in ("/app/nope.js", "/app/SOURCE.txt", "/app/..%2Fapp%2Fmain.py"):

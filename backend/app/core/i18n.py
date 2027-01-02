@@ -177,7 +177,6 @@ WEB = {
         "plate_done": "Se esta matrícula estiver registada, vamos tentar avisar o dono. Não podemos dizer-lhe se está. Se houver perigo, ligue 112. Se o carro estiver a bloquear a passagem, contacte a polícia.",
         "footer": "VizinhoAlert: avisos entre vizinhos, sem trocar contactos.",
         "get_sticker": "Quero um autocolante para o meu carro",
-        "switch": "English",
     },
     "en": {
         "lang": "en",
@@ -222,6 +221,5 @@ WEB = {
         "plate_done": "If this plate is registered, we'll try to alert the owner. We can't tell you whether it is. If there's danger, call 112. If the car is blocking the way, contact the police.",
         "footer": "VizinhoAlert: neighbours alerting each other, no contact details shared.",
         "get_sticker": "Get a sticker for my car",
-        "switch": "Português",
     },
 }

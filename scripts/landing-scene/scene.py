@@ -2,10 +2,12 @@
 The home page's 3D street, made for VizinhoAlert. Needs `pip install bpy==4.5.*` (Python 3.11) and the
 pictures from textures.py. Usage:
   python scene.py walk  <pictures> <out> <width> <height> <samples> <frames> [first] [step]
+  python scene.py track <pictures> <out> <width> <height> 1      (where the sticker is in each picture)
   python scene.py cards <pictures> <out> <width> <height> <samples> [name ...]
 """
-import math, os, random, sys
+import json, math, os, random, sys
 import bpy
+from bpy_extras.object_utils import world_to_camera_view
 from mathutils import Vector
 
 MODE, PICS, OUT = sys.argv[1:4]
@@ -240,6 +242,7 @@ def car(x, y, color, lights=False, sticker=False, turn=0, hazards=False, window_
         q = [o, o + Vector((w, 0, 0)), o + Vector((w, 0, 0)) + up * h, o + up * h]
         panel("sticker", [tuple(p) for p in q], STICKER, 0, .009, 0, root, uv=True)
         root["sticker"] = tuple(sum(q, Vector()) / 4 + Vector((x, y, 0)))
+        root["corners"] = [c for p in q for c in p + Vector((x, y, 0))]
         root["normal"] = tuple(Vector((1, 0, 0)).cross(up))
     return root
 
@@ -377,8 +380,8 @@ def shoot(path):
 
 
 OURS = "#efece4"
-if MODE == "walk":
-    frames, first, step = int(REST[0]), int(REST[1]) if len(REST) > 1 else 0, int(REST[2]) if len(REST) > 2 else 1
+if MODE in ("walk", "track"):
+    frames, first, step = (97, 0, 1) if MODE == "track" else (int(REST[0]), int(REST[1]) if len(REST) > 1 else 0, int(REST[2]) if len(REST) > 2 else 1)
     ours = car(0, 0, OURS, lights=True, sticker=True)
     for k, c, t in ((-3, "#3b5b7d", .01), (-2, "#7a2f2b", 0), (-1, "#2c3138", -.015), (1, "#4d6b5d", .012), (2, "#94989d", 0), (4, "#2b3f5c", 0)):
         car(k * 2.55, .05, c, turn=t)
@@ -387,6 +390,7 @@ if MODE == "walk":
     a, az = Vector((0, -12.2, 1.6)), Vector((0, 1.5, 3.1) if tall else (-2.7, 1.5, 2.1))
     bpos = st + nn * (.62 if tall else .60) + (Vector() if tall else Vector((-.19, 0, 0)))
     end = st + Vector((0, 0, .09) if tall else (-.19, 0, .01))     # leaves room for the words on the page
+    track = []
     for f in range(first, frames, step):
         p = f / (frames - 1)
         q = 1 - (1 - p) ** 1.25                       # steady walk that slows at the glass
@@ -394,7 +398,17 @@ if MODE == "walk":
         pos.z += .28 * math.sin(math.pi * q) + .018 * math.sin(p * 26) * (1 - p)   # over the bonnet, with a walking sway
         look = az.lerp(end, min(1, q * 1.12) ** (1.6 if tall else 1.1))
         aim(pos, look, 24 if tall else 30)
+        if MODE == "track":
+            bpy.context.view_layer.update()
+            c = list(ours["corners"])
+            at = [world_to_camera_view(scene, cam, Vector(c[i:i + 3])) for i in range(0, 12, 3)]
+            xs, ys = [v.x for v in at], [1 - v.y for v in at]
+            track.append([round(v, 4) for v in (min(xs), min(ys), max(xs), max(ys))])
+            continue
         shoot(f"{OUT}/f_{f + 1:04d}.png")
+    if track:
+        with open(f"{OUT}/track.json", "w") as file:
+            json.dump(track, file)
 else:
     views = {
         "lights_on": dict(car=dict(lights=True), pos=(-1.9, -6.2, 1.15), look=(0, -.6, .85)),

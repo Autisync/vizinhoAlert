@@ -11,6 +11,7 @@ import { ALERT_EXPIRY_DAYS } from "@/types/alerts";
 import { NotificationBanner } from "@/components/NotificationBanner";
 import { WebAppSection } from "@/components/WebAppSection";
 import { BackupEmailSection } from "@/components/BackupEmailSection";
+import { Flag } from "@/components/Flag";
 import { COLORS, FONT, Section, SegmentedControl } from "@/components/ui";
 import { showDialog } from "@/lib/dialog";
 import { getLocale, getLocaleOverride, setLocale, useT, type Locale } from "@/lib/i18n";
@@ -90,8 +91,8 @@ export default function SettingsScreen() {
             onChange={changeLanguage}
             options={[
               { value: "auto", label: t("settings.languageAuto") },
-              { value: "pt", label: "Português" },
-              { value: "en", label: "English" },
+              { value: "pt", label: "Português", icon: <Flag locale="pt" /> },
+              { value: "en", label: "English", icon: <Flag locale="en" /> },
             ]}
           />
         </Section>

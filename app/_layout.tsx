@@ -6,15 +6,13 @@ import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useState } from "react";
 import { View } from "react-native";
-import { useFonts } from "expo-font";
-import { SpaceGrotesk_400Regular } from "@expo-google-fonts/space-grotesk/400Regular";
-import { SpaceGrotesk_700Bold } from "@expo-google-fonts/space-grotesk/700Bold";
-import { IBMPlexMono_400Regular } from "@expo-google-fonts/ibm-plex-mono/400Regular";
-import "react-native-reanimated";
+import "@/lib/animations";
 import "../global.css";
 
 import { configureNotifications } from "@/lib/pushNotifications";
+import { useAppFonts } from "@/lib/fonts";
 import { loadLocale, useT } from "@/lib/i18n";
+import { screenEntrance } from "@/lib/motion";
 import { COLORS } from "@/components/ui";
 import { DialogHost } from "@/components/DialogHost";
 import { InstallGate } from "@/components/InstallGate";
@@ -35,7 +33,7 @@ export const unstable_settings = { initialRouteName: "index" };
 export default function RootLayout() {
   const t = useT();
   const router = useRouter();
-  const [fontsLoaded] = useFonts({ SpaceGrotesk_400Regular, SpaceGrotesk_700Bold, IBMPlexMono_400Regular });
+  const fontsLoaded = useAppFonts();
   const [localeReady, setLocaleReady] = useState(false);
 
   useEffect(() => {
@@ -66,7 +64,7 @@ export default function RootLayout() {
     <View className="web:w-full web:max-w-xl web:self-center" style={{ flex: 1, backgroundColor: COLORS.background }}>
       <StatusBar style="light" />
       <InstallGate>
-        <Stack screenOptions={{ contentStyle: { backgroundColor: COLORS.background } }}>
+        <Stack screenOptions={{ contentStyle: [{ backgroundColor: COLORS.background }, screenEntrance] }}>
           <Stack.Screen name="index" options={{ headerShown: false }} />
           <Stack.Screen name="scan" options={{ headerShown: false, presentation: "fullScreenModal" }} />
           <Stack.Screen name="vehicles" options={{ ...header, title: t("vehicles.title") }} />
