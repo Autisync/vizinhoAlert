@@ -11,15 +11,14 @@ import re
 import secrets
 import tempfile
 import uuid
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 from pathlib import Path
-from typing import Optional
-from urllib.parse import quote
+from typing import Literal
 
 import jwt
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
-from sqlalchemy import case, func, select
+from sqlalchemy import case, func, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.clock import utcnow
@@ -32,7 +31,7 @@ from app.models.sticker import Sticker
 from app.models.vehicle import Vehicle
 from app.services.short_codes import new_short_code
 from app.tools.make_stickers import make_batch
-from app.web.page import CSS, LOGO, _e
+from app.web import admin_page
 from app.web.routes import _secure_headers, is_https
 
 
@@ -41,14 +40,9 @@ SESSION_HOURS = 12
 MIN_PASSWORD = 16
 MAX_BATCH = 100
 
-ADMIN_CSS = """
-main{max-width:880px}table{width:100%;border-collapse:collapse;font-size:15px}th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line)}
-th{color:var(--muted);font-weight:500}td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}a{color:var(--info)}.scroll{overflow-x:auto}
-.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:16px 0}.stats div{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;color:var(--muted);font-size:14px}.stats b{display:block;color:var(--fg);font-size:24px}
-form.row{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin:8px 0}form.row label{display:grid;gap:6px;color:var(--muted);font-size:14px;flex:1;min-width:140px}
-input.text{text-transform:none;letter-spacing:0;font-size:16px;font-weight:400}button.danger{background:var(--urgent);color:#fff}
-.big{font:700 28px/1.3 ui-monospace,monospace;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin:12px 0}
-"""
+PAGE_SIZE = 50
+# Days are counted where the cars are.
+LOCAL_TIME = "Europe/Lisbon"
 
 
 def _enabled() -> None:
@@ -85,27 +79,16 @@ def require_admin(request: Request) -> None:
         raise HTTPException(status_code=303, headers={"Location": "/admin/login"})
 
 
-def _page(title: str, body: str, status_code: int = 200, signed_in: bool = True) -> HTMLResponse:
+def _page(title: str, body: str, status_code: int = 200, signed_in: bool = True, section: str = "") -> HTMLResponse:
     nonce = secrets.token_urlsafe(16)
-    out = '<form method="post" action="/admin/logout"><button class="go">Sign out</button></form>' if signed_in else ""
-    return _secure_headers(HTMLResponse(
-        '<!doctype html><html lang="en"><head><meta charset="utf-8">'
-        '<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">'
-        f'<title>{_e(title)} · VizinhoAlert admin</title><style nonce="{nonce}">{CSS}{ADMIN_CSS}</style></head><body><main>'
-        f'<header>{LOGO}<span class="brand"><a href="/admin">VizinhoAlert admin</a></span></header>'
-        f'<h1>{_e(title)}</h1>{body}<footer>{out}</footer></main></body></html>',
-        status_code=status_code,
-    ), nonce)
+    return _secure_headers(
+        HTMLResponse(admin_page.document(title, body, nonce, signed_in, section), status_code=status_code), nonce
+    )
 
 
 @router.get("/login")
 async def login_page(wrong: bool = False):
-    error = '<div class="msg" role="alert">That password isn\'t right.</div>' if wrong else ""
-    return _page("Sign in", (
-        f'{error}<form class="row" method="post" action="/admin/login"><label>Password'
-        '<input class="text" type="password" name="password" required autocomplete="current-password"></label>'
-        '<button class="go">Sign in</button></form>'
-    ), 401 if wrong else 200, signed_in=False)
+    return _page("Sign in", admin_page.login(wrong), 401 if wrong else 200, signed_in=False)
 
 
 @router.post("/login")
@@ -132,57 +115,69 @@ async def logout():
     return response
 
 
+STATUS_IS = {
+    "use": Sticker.vehicle_id.is_not(None),
+    "waiting": Sticker.vehicle_id.is_(None) & Sticker.cancelled_at.is_(None),
+    "cancelled": Sticker.cancelled_at.is_not(None),
+}
+
+
 def _count(condition):
     return func.count(case((condition, 1)))
 
 
-@router.get("", dependencies=[Depends(require_admin)])
-async def overview(
-    code: Optional[str] = Query(None, max_length=20),
-    db: AsyncSession = Depends(get_db),
-):
-    missing = ""
-    if code:
-        sticker_id = await db.scalar(select(Sticker.id).where(Sticker.short_code == normalize_code(code)))
-        if sticker_id:
-            return RedirectResponse(f"/admin/stickers/{sticker_id}", status_code=303)
-        missing = '<div class="msg" role="alert">No pre-printed sticker has that code.</div>'
-
-    cars, verified, plates = (await db.execute(
-        select(func.count(Vehicle.id), _count(Vehicle.is_verified.is_(True)), _count(Vehicle.plate_hash.is_not(None)))
-    )).one()
-    alerts, reached = (await db.execute(
-        select(func.count(Alert.id), func.count(Alert.notification_sent_at))
-        .where(Alert.created_at > utcnow() - timedelta(days=30))
-    )).one()
-    batches = (await db.execute(
+async def _batches(db: AsyncSession, limit: int | None = None):
+    made = func.min(Sticker.created_at)
+    return (await db.execute(
         select(
-            Sticker.batch, func.min(Sticker.created_at), func.count(Sticker.id),
+            Sticker.batch, made, func.count(Sticker.id),
             _count(Sticker.vehicle_id.is_not(None)), _count(Sticker.cancelled_at.is_not(None)),
-        ).group_by(Sticker.batch).order_by(func.min(Sticker.created_at).desc())
+        ).group_by(Sticker.batch).order_by(made.desc(), Sticker.batch).limit(limit)
     )).all()
-    rows = "".join(
-        f'<tr><td><a href="/admin/batch?name={quote(name, safe="")}">{_e(name)}</a></td><td>{made:%d %b %Y}</td>'
-        f'<td class="n">{total}</td><td class="n">{active}</td><td class="n">{cancelled}</td></tr>'
-        for name, made, total, active, cancelled in batches
-    )
-    table = (
-        '<div class="scroll"><table><tr><th>Batch</th><th>Made</th><th class="n">Stickers</th><th class="n">In use</th>'
-        f'<th class="n">Cancelled</th></tr>{rows}</table></div>' if rows else '<p class="hint">No batches yet.</p>'
-    )
-    return _page("Stickers", (
-        f'<div class="stats"><div><b>{cars}</b>cars</div><div><b>{verified}</b>with a verified sticker</div>'
-        f'<div><b>{plates}</b>with a plate added</div><div><b>{alerts}</b>alerts in 30 days</div>'
-        f'<div><b>{reached}</b>of those reached the owner</div></div>'
-        '<h2>Make a batch</h2><p class="hint">Downloads a PDF with the stickers and their activation codes. The codes are '
-        'only in that file, so keep it until every sticker is handed out. Reload this page afterwards.</p>'
-        '<form class="row" method="post" action="/admin/batches"><label>Name, such as the car park'
-        '<input class="text" name="name" required maxlength="50"></label><label>How many'
-        f'<input class="text" name="count" type="number" min="1" max="{MAX_BATCH}" value="40" required></label>'
-        f'<button class="go">Make PDF</button></form><h2>Batches</h2>{table}'
-        '<h2>Find a sticker</h2><form class="row" method="get" action="/admin"><label>Code printed on it'
-        f'<input class="text" name="code" required maxlength="20"></label><button class="go">Find</button></form>{missing}'
-    ))
+
+
+@router.get("", dependencies=[Depends(require_admin)])
+async def overview(days: Literal["7", "14", "30"] = "30", db: AsyncSession = Depends(get_db)):
+    length = int(days)
+    today = await db.scalar(select(func.date(func.timezone(LOCAL_TIME, func.now()))))
+    dates = [today - timedelta(days=n) for n in reversed(range(length))]
+
+    def midnight(day):
+        return func.timezone(LOCAL_TIME, datetime.combine(day, time()))
+
+    in_range = Alert.created_at >= midnight(dates[0])
+    sent = Alert.notification_sent_at.is_not(None)
+    cars = (await db.execute(select(
+        func.count(Vehicle.id), _count(Vehicle.created_at >= midnight(dates[0])),
+        _count(Vehicle.is_verified.is_(True)), _count(Vehicle.plate_hash.is_not(None)),
+    ))).one()
+    alerts = (await db.execute(select(
+        func.count(Alert.id), _count(sent),
+        _count(or_(Alert.acknowledged_at.is_not(None), Alert.resolved_at.is_not(None))),
+        _count(Alert.is_flagged.is_(True)), _count(Alert.via_plate.is_(True)),
+    ).where(in_range))).one()
+    previous = None
+    if length < 30:  # alerts are deleted after 30 days, so there is nothing to compare 30 days with
+        previous = await db.scalar(select(func.count(Alert.id)).where(
+            Alert.created_at >= midnight(dates[0] - timedelta(days=length)), Alert.created_at < midnight(dates[0]),
+        ))
+    day = func.date(func.timezone(LOCAL_TIME, Alert.created_at)).label("day")
+    found = {d: (ok, total - ok) for d, total, ok in (
+        await db.execute(select(day, func.count(Alert.id), _count(sent)).where(in_range).group_by(day))
+    )}
+    amount = func.count(Alert.id)
+    types = [(kind.value, n) for kind, n in await db.execute(
+        select(Alert.alert_type, amount).where(in_range).group_by(Alert.alert_type).order_by(amount.desc(), Alert.alert_type)
+    )]
+    stock = (await db.execute(select(*(_count(where) for where in STATUS_IS.values())))).one()
+    return _page("Overview", admin_page.overview(
+        length, [(d, *found.get(d, (0, 0))) for d in dates], types, cars, alerts, previous, stock, await _batches(db, 5),
+    ), section="/admin")
+
+
+@router.get("/batches", dependencies=[Depends(require_admin)])
+async def batches_page(db: AsyncSession = Depends(get_db)):
+    return _page("Batches", admin_page.batches(await _batches(db), MAX_BATCH), section="/admin/batches")
 
 
 @router.post("/batches", dependencies=[Depends(require_admin)])
@@ -205,25 +200,31 @@ async def create_batch(
     })
 
 
-def _status(sticker: Sticker) -> str:
-    if sticker.cancelled_at:
-        return f"Cancelled {sticker.cancelled_at:%d %b %Y}"
-    if sticker.vehicle_id:
-        return f"In use since {sticker.activated_at:%d %b %Y}"
-    return "Not activated"
-
-
-@router.get("/batch", dependencies=[Depends(require_admin)])
-async def batch_page(name: str = Query(..., max_length=50), db: AsyncSession = Depends(get_db)):
-    stickers = (
-        await db.execute(select(Sticker).where(Sticker.batch == name).order_by(Sticker.short_code))
-    ).scalars().all()
-    if not stickers:
-        raise HTTPException(status_code=404, detail="Batch not found")
-    rows = "".join(
-        f'<tr><td><a href="/admin/stickers/{s.id}">{_e(s.short_code)}</a></td><td>{_status(s)}</td></tr>' for s in stickers
-    )
-    return _page(name, f'<div class="scroll"><table><tr><th>Sticker</th><th>Status</th></tr>{rows}</table></div>')
+@router.get("/stickers", dependencies=[Depends(require_admin)])
+async def stickers_page(
+    q: str = Query("", max_length=50),
+    batch: str = Query("", max_length=50),
+    status: Literal["", "use", "waiting", "cancelled"] = "",
+    page: int = Query(1, ge=1, le=100_000),
+    db: AsyncSession = Depends(get_db),
+):
+    q = q.strip()
+    where = [Sticker.batch == batch] if batch else []
+    if q:
+        code = normalize_code(q)
+        where.append(or_(
+            Sticker.batch.icontains(q, autoescape=True),
+            *([Sticker.short_code.startswith(code, autoescape=True)] if code else []),
+        ))
+    counts = (await db.execute(select(*(_count(c).label(name) for name, c in STATUS_IS.items())).where(true(), *where))).one()
+    rows = (await db.execute(
+        select(Sticker).where(true(), *where, *([STATUS_IS[status]] if status else []))
+        .order_by(Sticker.created_at.desc(), Sticker.id).limit(PAGE_SIZE).offset((page - 1) * PAGE_SIZE)
+    )).scalars().all()
+    names = (await db.execute(select(Sticker.batch).distinct().order_by(Sticker.batch))).scalars().all()
+    return _page("Stickers", admin_page.stickers(
+        rows, dict(counts._mapping), q, batch, status, names, page, PAGE_SIZE,
+    ), section="/admin/stickers")
 
 
 async def _sticker(db: AsyncSession, sticker_id: uuid.UUID) -> Sticker:
@@ -235,27 +236,8 @@ async def _sticker(db: AsyncSession, sticker_id: uuid.UUID) -> Sticker:
     return sticker
 
 
-def _sticker_page(sticker: Sticker, notice: str = "") -> HTMLResponse:
-    actions = ""
-    if not sticker.cancelled_at:
-        if not sticker.vehicle_id:
-            actions += (
-                '<h2>Lost activation code</h2><p class="hint">Makes a new code. The old one stops working.</p>'
-                f'<form method="post" action="/admin/stickers/{sticker.id}/code"><button class="go">New activation code</button></form>'
-            )
-        effect = (
-            "The sticker on the car stops working. The owner keeps the car in the app, without the verified mark or plate, "
-            "and can print a sticker at home or activate a new one as another car."
-            if sticker.vehicle_id else "Nobody will be able to activate it."
-        )
-        actions += (
-            f'<h2>Lost or stolen sticker</h2><p class="hint">{effect} This can\'t be undone.</p>'
-            f'<form method="post" action="/admin/stickers/{sticker.id}/cancel"><label class="loc"><input type="checkbox" required> '
-            'I want to cancel this sticker</label><button class="go danger">Cancel sticker</button></form>'
-        )
-    return _page(f"Sticker {sticker.short_code}", (
-        f'{notice}<p class="lead">{_status(sticker)} · batch <a href="/admin/batch?name={quote(sticker.batch, safe="")}">{_e(sticker.batch)}</a></p>{actions}'
-    ))
+def _sticker_page(sticker: Sticker, new_code: str = "") -> HTMLResponse:
+    return _page(f"Sticker {sticker.short_code}", admin_page.sticker(sticker, new_code), section="/admin/stickers")
 
 
 @router.get("/stickers/{sticker_id}", dependencies=[Depends(require_admin)])
@@ -272,7 +254,7 @@ async def new_activation_code(sticker_id: uuid.UUID, db: AsyncSession = Depends(
     sticker.activation_code_hash = hash_code(code)
     await db.commit()
     await db.refresh(sticker)
-    return _sticker_page(sticker, f'<p>New activation code. Write it down now, it isn\'t shown again.</p><div class="big">{code}</div>')
+    return _sticker_page(sticker, code)
 
 
 @router.post("/stickers/{sticker_id}/cancel", dependencies=[Depends(require_admin)])

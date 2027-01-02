@@ -231,6 +231,7 @@ if (pushToken) {
 Set `ADMIN_PASSWORD` (16+ characters) in `.env` and open `https://vizinhoalert.eu/admin`
 to make batches, see which stickers are in use, replace a lost activation code or cancel a
 sticker. Changing the password signs everyone out. The page never shows who owns a car.
+The overview refreshes itself every 30 seconds; its days follow Lisbon time.
 
 Larger batches can be made on the server:
 

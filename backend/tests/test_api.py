@@ -607,19 +607,21 @@ async def test_admin_manages_stickers(client, web, admin):
     r = await admin.post("/admin/batches", data={"name": name, "count": "2"})
     assert r.content[:4] == b"%PDF" and "Garage-2-co.pdf" in r.headers["content-disposition"]
     assert "Garage &lt;2&gt; &amp; co" in (await admin.get("/admin")).text
-    page = await admin.get("/admin/batch", params={"name": name})
-    assert page.text.count("Not activated") == 2
+    page = await admin.get("/admin/stickers", params={"batch": name, "status": "waiting"})
+    assert page.text.count('class="st waiting"') == 2
     async with async_session_maker() as db:
         sticker = (await db.execute(select(Sticker).where(Sticker.batch == name))).scalars().first()
     url = f"/admin/stickers/{sticker.id}"
-    assert (await admin.get("/admin", params={"code": sticker.short_code.lower()})).headers["location"] == url
+    typed = f" {sticker.short_code[:3].lower()} {sticker.short_code[3:].lower()}"
+    assert url in (await admin.get("/admin/stickers", params={"q": typed})).text
+    assert "No sticker matches" in (await admin.get("/admin/stickers", params={"q": "100%"})).text
 
     codes = [re.search(r'class="big">([^<]+)<', (await admin.post(f"{url}/code")).text).group(1) for _ in range(2)]
     owner = await register(client)
     assert (await redeem(client, owner, codes[0])).status_code == 404   # replaced
     car = (await redeem(client, owner, codes[1])).json()["vehicle"]
     await client.put(f"/vehicles/{car['id']}/plate", json={"plate": "AA-11-AA"}, headers=owner)
-    assert "In use since" in (await admin.get(url)).text
+    assert "Activated" in (await admin.get(url)).text
     assert (await admin.post(f"{url}/code")).status_code == 409
 
     assert (await admin.post(f"{url}/cancel")).status_code == 303
@@ -630,6 +632,40 @@ async def test_admin_manages_stickers(client, web, admin):
     kept = (await client.get("/vehicles", headers=owner)).json()[0]
     assert kept["id"] == car["id"] and kept["qr_code_token"] != sticker.qr_code_token
     assert kept["is_verified"] is False and kept["has_plate"] is False
+
+
+async def test_admin_overview_counts(client, admin):
+    import re
+    from app.models.alert import Alert, AlertType
+    await sign_in(admin)
+    for days in ("7", "14", "30"):   # also on an empty database
+        assert (await admin.get("/admin", params={"days": days})).status_code == 200
+    assert (await admin.get("/admin", params={"days": "9"})).status_code == 422
+
+    async def figures(days):
+        text = (await admin.get("/admin", params={"days": days})).text
+        per_day = [(int(a), int(b)) for a, b in re.findall(r'data-a="(\d+)" data-b="(\d+)"', text)]
+        return text, per_day
+
+    _, before_30 = await figures("30")
+    owner, sender = await register(client), await register(client)
+    car = (await client.post("/vehicles", json={"nickname": "Clio"}, headers=owner)).json()
+    async with async_session_maker() as db:
+        from app.models.device import Device
+        from sqlalchemy import select
+        device = (await db.execute(select(Device.id).order_by(Device.created_at.desc()).limit(1))).scalar_one()
+        for age, ok in ((0, True), (0, False), (3, True), (10, True)):
+            at = utcnow() - timedelta(days=age)
+            db.add(Alert(sender_device_id=device, vehicle_id=uuid.UUID(car["id"]), alert_type=AlertType.LIGHTS_ON,
+                         created_at=at, notification_sent_at=at if ok else None, acknowledged_at=at if ok else None))
+        await db.commit()
+    text, week = await figures("7")
+    _, month = await figures("30")
+    assert len(week) == 7 and len(month) == 30
+    assert sum(map(sum, month)) - sum(map(sum, before_30)) == 4
+    assert week[-1][1] >= 1 and week[-4][0] >= 1
+    assert "than the 7 days before" in text or "same as the 7 days before" in text
+    assert "Clio" not in text and car["id"] not in text   # never says whose car
 
 
 async def test_sticker_batch_tool(tmp_path, monkeypatch):
