@@ -2,6 +2,7 @@ import os
 import re
 import uuid
 from datetime import timedelta
+from pathlib import Path
 
 import httpx
 import pytest
@@ -916,12 +917,15 @@ async def test_simultaneous_registrations_respect_the_cap(client, monkeypatch):
 
 
 async def test_home_page_and_web_app(web):
-    for lang, text in (("pt", "Um vizinho avisa-o"), ("en", "A neighbour tells you")):
+    for lang, text in (("pt", "Deixou as luzes acesas?"), ("en", "Left your lights on?")):
         r = await web.get("/", params={"lang": lang}, headers={"Accept": "text/html"})
         assert r.status_code == 200 and text in r.text and "/app/" in r.text
-        for name in set(re.findall(r"/static/[^\"')]+", r.text)):
+        for name in set(re.findall(r"/static/[\w/-]+\.\w+", r.text)):
             assert (await web.get(name)).status_code == 200, name
     assert (await web.get("/", headers={"Accept": "application/json"})).json()["status"] == "operational"
+    from app.web import landing
+    for folder in ("wide", "phone"):   # every picture of the opening walk
+        assert len(list((Path(landing.__file__).parent / "static/walk" / folder).glob("*.webp"))) == landing.FRAMES
     assert (await web.get("/static/space-grotesk-LICENSE.txt")).status_code == 404
     assert (await web.get("/static/..%2Flanding.py")).status_code == 404
 
@@ -939,7 +943,6 @@ async def test_home_page_and_web_app(web):
 
 def test_web_app_is_built_from_the_current_code():
     import runpy
-    from pathlib import Path
     root = Path(__file__).resolve().parents[2]
     current = runpy.run_path(str(root / "scripts/source-hash.py"))["source_hash"]()
     assert (root / "backend/webapp/SOURCE").read_text().strip() == current, "Run `npm run build:web` and commit backend/webapp"

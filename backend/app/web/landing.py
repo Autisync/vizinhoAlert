@@ -12,22 +12,25 @@ COPY = {
         "title": "VizinhoAlert: um vizinho avisa-o se algo se passar com o seu carro",
         "description": "Cole um autocolante no carro. Quem vir as luzes acesas, uma janela aberta ou risco de reboque avisa-o num toque, sem saber o seu nome nem o seu número.",
         "nav_how": "Como funciona", "nav_faq": "Perguntas", "open": "Abrir a app",
-        "h1": "Deixou as luzes acesas? Um vizinho avisa-o.",
-        "lead": "Cole o autocolante VizinhoAlert no carro. Quem vir um problema lê o código e avisa-o num toque, sem saber o seu nome nem o seu número.",
+        "h1": "Deixou as luzes acesas?",
+        "lead": "Com o autocolante VizinhoAlert no carro, quem vir um problema avisa-o num toque, sem saber o seu nome nem o seu número.",
+        "scene2": "Um vizinho repara.", "scene3": "E avisa-o num toque.",
+        "scene3_sub": "Lê o código com a câmara do telemóvel, sem instalar nada. O aviso chega ao seu.",
+        "hint": "Deslize para se aproximar",
         "cta": "Adicionar o meu carro",
-        "find": "Viu um problema num carro?", "find_label": "Código do autocolante",
+        "find": ("Viu um problema", "num carro?"), "find_short": "Viu um problema num carro?", "find_label": "Código do autocolante",
         "find_help": "Escreva as seis letras e números do autocolante. Não precisa da app.",
         "find_go": "Avisar o dono", "find_plate": "Só vê a matrícula?",
-        "demo_pick": "Escolha o que o vizinho viu", "demo_phone": "O que aparece no seu telemóvel", "demo_now": "agora", "demo_car": "Clio azul",
-        "how": "Como funciona",
+        "demo_now": "agora", "demo_car": "Clio azul",
+        "how": ("Três passos.", "Está pronto."),
         "steps": [
             ("Adicione o carro", "Abra a app no browser e dê um nome ao carro. Não pedimos o seu nome, telefone nem email."),
             ("Cole o autocolante", "Imprima-o em casa ou ative um já impresso. Fica por dentro do para-brisas, legível de fora."),
             ("Receba o aviso e responda", "A notificação chega ao seu telemóvel. Toque em «Vou a caminho» e quem avisou fica a saber."),
         ],
-        "shot": "Caixa de avisos da app, com dois avisos recebidos sobre um carro",
-        "what": "O que lhe podem dizer", "what_lead": "São oito avisos prontos. Ninguém pode escrever mensagens, por isso não há insultos nem publicidade no seu para-brisas.",
-        "privacy": "Privado para os dois lados",
+        "shots": {"inbox": "Caixa de avisos, com dois avisos recebidos", "sticker": "Autocolante pronto a imprimir", "add": "Adicionar um veículo", "web": "Página que o vizinho vê ao ler o código"},
+        "what": ("Oito avisos.", "Nenhum insulto."), "what_lead": "Quem avisa escolhe um aviso já pronto. Ninguém pode escrever mensagens.", "prev": "Avisos anteriores", "next": "Mais avisos",
+        "privacy": ("Privado para", "os dois lados."),
         "privacy_items": [
             "Quem avisa não vê o seu nome nem o seu contacto, e o dono não vê quem avisou.",
             "A matrícula é opcional. Se a adicionar, fica guardada apenas de forma cifrada.",
@@ -47,29 +50,32 @@ COPY = {
             ("E se alguém enviar avisos falsos?", "Pode denunciá-los na app. Quem for denunciado várias vezes deixa de poder enviar avisos durante algum tempo."),
             ("Serve para emergências?", "Não. Se houver perigo, ligue 112."),
         ],
-        "footer": "Avisos entre vizinhos, sem trocar contactos.", "privacy_short": "Privacidade",
+        "close": ("Da próxima vez,", "fica a saber."), "footer": "Avisos entre vizinhos, sem trocar contactos.", "privacy_short": "Privacidade",
     },
     "en": {
         "lang": "en", "switch": "Português", "other": "pt",
         "title": "VizinhoAlert: a neighbour tells you when something's up with your car",
         "description": "Put a sticker on your car. Anyone who sees the lights on, a window open or a towing risk can tell you in one tap, without knowing your name or number.",
         "nav_how": "How it works", "nav_faq": "Questions", "open": "Open the app",
-        "h1": "Left your lights on? A neighbour tells you.",
-        "lead": "Put the VizinhoAlert sticker on your car. Anyone who spots a problem scans the code and alerts you in one tap, without knowing your name or number.",
+        "h1": "Left your lights on?",
+        "lead": "With a VizinhoAlert sticker on your car, anyone who spots a problem can tell you in one tap, without knowing your name or number.",
+        "scene2": "A neighbour notices.", "scene3": "And tells you in one tap.",
+        "scene3_sub": "They scan the code with their phone's camera, with nothing to install. The alert reaches yours.",
+        "hint": "Scroll to walk closer",
         "cta": "Add my car",
-        "find": "Seen a problem with a car?", "find_label": "Sticker code",
+        "find": ("Seen a problem", "with a car?"), "find_short": "Seen a problem with a car?", "find_label": "Sticker code",
         "find_help": "Type the six letters and numbers on the sticker. You don't need the app.",
         "find_go": "Alert the owner", "find_plate": "Only see the plate?",
-        "demo_pick": "Pick what the neighbour saw", "demo_phone": "What shows on your phone", "demo_now": "now", "demo_car": "Blue Clio",
-        "how": "How it works",
+        "demo_now": "now", "demo_car": "Blue Clio",
+        "how": ("Three steps.", "You're set."),
         "steps": [
             ("Add your car", "Open the app in your browser and give your car a nickname. We don't ask for your name, phone number or email."),
             ("Put the sticker on", "Print it at home or activate a pre-printed one. It goes inside the windscreen, readable from outside."),
             ("Get the alert and answer", "The notification reaches your phone. Tap “On my way” and the person who alerted you finds out."),
         ],
-        "shot": "The app's inbox with two alerts received about a car",
-        "what": "What people can tell you", "what_lead": "There are eight ready-made alerts. Nobody can write messages, so there are no insults or adverts on your windscreen.",
-        "privacy": "Private for both sides",
+        "shots": {"inbox": "Inbox with two alerts received", "sticker": "Sticker ready to print", "add": "Adding a vehicle", "web": "The page a neighbour sees after scanning"},
+        "what": ("Eight alerts.", "No insults."), "what_lead": "People pick a ready-made alert. Nobody can write messages.", "prev": "Previous alerts", "next": "More alerts",
+        "privacy": ("Private for", "both sides."),
         "privacy_items": [
             "The person alerting you never sees your name or contact details, and the owner never sees who sent the alert.",
             "Your number plate is optional. If you add it, we only keep it scrambled.",
@@ -89,90 +95,151 @@ COPY = {
             ("What if someone sends false alerts?", "You can report them in the app. Anyone reported several times can't send alerts for a while."),
             ("Is it for emergencies?", "No. If there's danger, call 112."),
         ],
-        "footer": "Neighbours alerting each other, no contact details shared.", "privacy_short": "Privacy",
+        "close": ("Next time,", "you'll know."), "footer": "Neighbours alerting each other, no contact details shared.", "privacy_short": "Privacy",
     },
 }
 
 CSS = """
 @font-face{font-family:SG;src:url(/static/space-grotesk-700.woff2) format("woff2");font-weight:700;font-display:swap}
-:root{--bg:#1a1d23;--deep:#14161b;--card:#22262e;--line:#343a45;--fg:#f4f1ea;--muted:#a9aeb9;--info:#00d4ff;--warn:#ff9500;--urgent:#ff6b62;color-scheme:dark}
-*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--bg);color:var(--fg);font:17px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%}
-h1,h2,h3,.brand{font-family:SG,system-ui,sans-serif;font-weight:700;letter-spacing:-.02em;text-wrap:balance;margin:0}h1{font-size:clamp(38px,5.6vw,64px);line-height:1.04}h2{font-size:clamp(28px,3.6vw,40px);line-height:1.12}h3{font-size:20px;line-height:1.3;letter-spacing:-.01em}
-p{margin:0}a{color:var(--info)}:focus-visible{outline:3px solid var(--info);outline-offset:3px;border-radius:6px}.w{max-width:1120px;margin:0 auto;padding:0 24px}.muted{color:var(--muted)}
-header.w{display:flex;align-items:center;gap:28px;padding-top:20px;padding-bottom:20px}.brand{display:flex;align-items:center;gap:10px;font-size:19px;color:inherit;text-decoration:none;margin-right:auto}header a.n{color:var(--muted);text-decoration:none;font-size:16px}header a.n:hover{color:var(--fg)}
-.btn{display:inline-block;background:var(--info);color:#08222a;border:0;border-radius:12px;padding:14px 22px;font:600 17px/1.3 inherit;font-family:inherit;font-weight:600;font-size:17px;text-decoration:none;cursor:pointer;transition:background .15s}.btn:hover{background:#5ce3ff}.btn.s{padding:10px 16px;font-size:15px}.btn.q{background:none;color:var(--fg);box-shadow:inset 0 0 0 1.5px var(--line)}.btn.q:hover{background:var(--card)}
-.hero{display:grid;grid-template-columns:minmax(0,11fr) minmax(0,9fr);gap:56px;align-items:center;padding-top:48px;padding-bottom:88px}.hero .lead{font-size:20px;color:var(--muted);margin:20px 0 28px;max-width:34em}
-.find{margin-top:40px;padding-top:24px;border-top:1px solid var(--line);max-width:520px}.find label{display:block;font-weight:600;margin-bottom:10px}.find form{display:flex;gap:10px;margin-top:18px}.find input{flex:1;min-width:0;background:var(--deep);border:1.5px solid var(--line);border-radius:12px;padding:12px 16px;color:var(--fg);font:700 20px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.12em;text-transform:uppercase}.find input::placeholder{color:#6d7480}.find p{font-size:15px;margin-top:10px}
-.demo{position:relative;background:var(--deep);border-radius:28px;padding:28px 28px 32px;display:grid;gap:22px}.demo h3{font:600 15px/1.4 system-ui,sans-serif;letter-spacing:0;color:var(--muted)}
-.picks{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.picks button{display:flex;align-items:center;gap:8px;background:var(--card);color:var(--fg);border:1.5px solid transparent;border-radius:999px;padding:9px 14px;font:600 15px/1.3 system-ui,sans-serif;cursor:pointer;transition:border-color .15s}.picks button:hover{border-color:var(--line)}.picks button[aria-pressed=true]{border-color:var(--info)}
-svg.i{width:20px;height:20px;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}.warn svg.i{stroke:var(--warn)}.info svg.i{stroke:var(--info)}.urgent svg.i{stroke:var(--urgent)}
-.phone{background:linear-gradient(#2c3b48,#1d2530 70%);border:6px solid #06070a;border-bottom:0;border-radius:38px 38px 0 0;padding:34px 14px 0;height:300px;margin:12px auto 0;width:min(100%,330px);overflow:hidden;-webkit-mask:linear-gradient(#000 76%,transparent);mask:linear-gradient(#000 76%,transparent)}.clock{text-align:center;font:700 54px/1 SG,system-ui,sans-serif;margin-bottom:28px}
-.note{display:grid;grid-template-columns:38px 1fr;gap:2px 12px;background:rgba(244,241,234,.94);color:#1a1d23;border-radius:18px;padding:12px 14px;font-size:15px;line-height:1.35}.note svg{grid-row:1/3;border-radius:9px}.note b{display:flex;justify-content:space-between;gap:8px;font-size:14px}.note time{font-weight:400;color:#5c626d}.note.in{animation:in .32s cubic-bezier(.2,.9,.3,1.1)}@keyframes in{from{transform:translateY(-18px) scale(.97);opacity:0}}
-section.band{background:var(--deep)}section>.w{padding-top:88px;padding-bottom:88px}
-.how{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:72px;align-items:center}ol.steps{list-style:none;counter-reset:s;margin:40px 0 0;padding:0;display:grid;gap:36px}ol.steps li{counter-increment:s;display:grid;grid-template-columns:52px 1fr;column-gap:20px}ol.steps li::before{content:counter(s);grid-row:1/3;font:700 44px/1 SG,system-ui,sans-serif;color:var(--info)}ol.steps p{color:var(--muted);margin-top:6px;max-width:36em}
-.shot{display:block;width:100%;height:auto;border:7px solid #06070a;border-radius:38px}
-.what{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:56px;align-items:start}.what p{margin-top:16px;color:var(--muted)}ul.types{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:1fr 1fr;column-gap:32px}ul.types li{display:flex;align-items:center;gap:14px;padding:17px 0;border-bottom:1px solid var(--line);font-weight:600}ul.types svg.i{width:26px;height:26px}
-.two{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:72px}ul.plain{list-style:none;padding:0;margin:28px 0;display:grid;gap:16px}ul.plain li{padding-left:32px;position:relative}ul.plain li::before{content:"";position:absolute;left:2px;top:.42em;width:14px;height:7px;border:solid var(--info);border-width:0 0 2.5px 2.5px;transform:rotate(-45deg)}.groups{align-self:start;border-left:3px solid var(--info);padding-left:28px}.groups h2{font-size:26px}.groups p{color:var(--muted);margin:14px 0 22px}
-.faq{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:56px}details{border-bottom:1px solid var(--line)}summary{cursor:pointer;padding:18px 36px 18px 0;font-weight:600;list-style:none;position:relative}summary::-webkit-details-marker{display:none}summary::after{content:"+";position:absolute;right:6px;top:12px;font:400 26px/1.3 system-ui;color:var(--info)}details[open] summary::after{content:"\\2013"}details p{color:var(--muted);padding:0 36px 20px 0}
-footer .w{display:flex;flex-wrap:wrap;gap:12px 28px;padding-top:32px;padding-bottom:40px;color:var(--muted);font-size:15px}footer span{margin-right:auto}footer a{color:var(--muted)}
-@media (max-width:900px){.hero,.how,.what,.two,.faq{grid-template-columns:minmax(0,1fr);gap:40px}.hero{padding-top:24px;padding-bottom:64px}.shot{max-width:280px;margin:0 auto}section>.w{padding-top:64px;padding-bottom:64px}header a.n.h{display:none}header.w{gap:18px}}
-@media (max-width:420px){.w{padding-left:18px;padding-right:18px}.demo{padding:22px 18px 0;border-radius:22px}.find form{flex-wrap:wrap}.find .btn{width:100%}ul.types{column-gap:18px;font-size:15px}.brand span{display:none}}
-@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{animation:none!important;transition:none!important}}
+:root{--bg:#1a1d23;--deep:#0d1016;--card:#22262e;--line:#3a414d;--fg:#f4f1ea;--muted:#b0b5bf;--info:#00d4ff;--warn:#ff9500;--urgent:#ff6b62;--ease:cubic-bezier(.2,0,0,1);color-scheme:dark}
+*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:72px}body{margin:0;background:var(--bg);color:var(--fg);font:17px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%}
+h1,h2,h3,.brand,.big{font-family:SG,system-ui,sans-serif;font-weight:700;margin:0}h1,h2,.big{font-size:clamp(46px,8vw,112px);line-height:.94;letter-spacing:-.045em}h2{font-size:clamp(40px,6vw,84px)}.close h2{font-size:clamp(46px,8vw,112px)}h2 span{display:block}h2 span+span{color:var(--info)}h3{font-size:20px;line-height:1.3;letter-spacing:-.01em}
+p{margin:0}a{color:var(--info)}:focus-visible{outline:3px solid var(--info);outline-offset:3px;border-radius:6px}.w{max-width:1240px;margin:0 auto;padding:0 32px}.muted{color:var(--muted)}section>.w{padding-top:112px;padding-bottom:112px}section.what>.w{padding-bottom:0}section.what{padding-bottom:92px}section.band{background:var(--deep)}
+header{position:fixed;z-index:5;inset:0 0 auto;background:linear-gradient(rgba(13,16,22,.88),rgba(13,16,22,.62) 62%,transparent)}header .w{display:flex;align-items:center;gap:28px;padding-top:14px;padding-bottom:22px}.brand{display:flex;align-items:center;gap:10px;font-size:19px;color:inherit;text-decoration:none;margin-right:auto}header a.n{color:var(--fg);text-decoration:none;font-size:16px}header a.n:hover{color:var(--info)}
+.btn{display:inline-block;background:var(--info);color:#08222a;border:0;border-radius:12px;padding:15px 24px;font-family:inherit;font-weight:600;font-size:17px;line-height:1.3;text-decoration:none;cursor:pointer;transition:background .15s var(--ease),transform .15s var(--ease)}.btn:hover{background:#5ce3ff}.btn:active{transform:scale(.97)}.btn.s{padding:10px 16px;font-size:15px}.btn.q{background:none;color:var(--fg);box-shadow:inset 0 0 0 1.5px var(--line)}.btn.q:hover{background:var(--card)}
+.walk{position:relative;height:420vh;background:var(--deep)}.stage{position:sticky;top:0;height:100vh;height:100svh;overflow:hidden}.stage picture,.stage img,.stage canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:80% 50%;display:block}
+.shade{position:absolute;inset:0;background:linear-gradient(90deg,rgba(8,11,16,.86),rgba(8,11,16,.5) 42%,transparent 68%),linear-gradient(transparent 70%,rgba(8,11,16,.5))}
+.scene{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;padding-top:60px;padding-bottom:40px;will-change:opacity,transform}.scene .big,.scene h1{max-width:7.2em;text-wrap:balance}.scene p{font-size:20px;max-width:27em;margin:26px 0 30px}.js .scene+.scene{opacity:0;visibility:hidden}.acts{display:flex;flex-wrap:wrap;align-items:center;gap:14px 26px}.acts a:not(.btn){color:var(--fg);text-underline-offset:4px}
+.hint{position:absolute;left:0;right:0;bottom:22px;text-align:center;font-size:15px;color:var(--fg);transition:opacity .3s}.hint::after{content:"";display:block;width:10px;height:10px;margin:6px auto 0;border:solid var(--info);border-width:0 2.5px 2.5px 0;transform:rotate(45deg)}html:not(.js) .hint{display:none}html:not(.js) .walk{height:auto}html:not(.js) .scene+.scene{display:none}
+.note{display:grid;grid-template-columns:40px 1fr;gap:2px 12px;width:min(100%,370px);background:rgba(244,241,234,.96);color:#1a1d23;border-radius:20px;padding:13px 15px;font-size:16px;line-height:1.35;margin-bottom:28px;will-change:transform}.note svg{grid-row:1/3;border-radius:9px}.note b{display:flex;justify-content:space-between;gap:8px;font-size:14px}.note time{font-weight:400;color:#5c626d}
+.find{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:64px;align-items:end}.find form{display:flex;gap:10px;margin:18px 0 14px}.find input{flex:1;min-width:0;background:var(--deep);border:1.5px solid var(--line);border-radius:12px;padding:12px 16px;color:var(--fg);font:700 22px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.12em;text-transform:uppercase}.find input::placeholder{color:#767d89}
+.head{display:flex;justify-content:space-between;align-items:flex-end;gap:24px 48px;flex-wrap:wrap}.head p{max-width:24em;font-size:19px}.arrows{display:flex;gap:10px;margin-top:18px}.arrows button{width:52px;height:52px;border-radius:50%;border:1.5px solid var(--line);background:none;color:var(--fg);cursor:pointer;transition:background .15s var(--ease)}.arrows button:hover{background:var(--card)}.arrows svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;display:block;margin:auto}html:not(.js) .arrows{display:none}
+.cards{list-style:none;margin:52px 0 0;padding:4px max(32px,calc((100vw - 1176px)/2)) 20px;display:flex;gap:20px;overflow-x:auto;scroll-snap-type:x proximity;scroll-padding-left:max(32px,calc((100vw - 1176px)/2));scrollbar-width:thin;scrollbar-color:var(--line) transparent}.cards li{flex:0 0 min(300px,76vw);scroll-snap-align:start}.cards img{display:block;width:100%;height:auto;aspect-ratio:4/5;object-fit:cover;border-radius:20px;background:var(--card)}.cards h3{display:flex;align-items:center;gap:10px;margin:18px 0 4px}.cards p{color:var(--muted);font-size:16px}
+svg.i{width:24px;height:24px;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}.warn svg.i{stroke:var(--warn)}.info svg.i{stroke:var(--info)}.urgent svg.i{stroke:var(--urgent)}
+.how{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:72px;align-items:center}ol.steps{list-style:none;counter-reset:s;margin:52px 0 40px;padding:0;display:grid;gap:30px}ol.steps li{counter-increment:s;display:grid;grid-template-columns:48px 1fr;column-gap:16px}ol.steps li::before{content:counter(s);grid-row:1/3;font:700 40px/1 SG,system-ui,sans-serif;color:var(--info)}ol.steps p{color:var(--muted);margin-top:4px;max-width:32em}
+.mix{position:relative;height:760px}.mix img{position:absolute;width:46%;height:auto;border:7px solid var(--fg);border-radius:26px;will-change:transform}.mix img:nth-child(1){left:0;top:40px}.mix img:nth-child(2){right:0;top:0}.mix img:nth-child(3){left:6%;top:430px;width:40%}.mix img:nth-child(4){right:4%;top:400px;width:42%}
+.two{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:72px;align-items:end}ul.plain{list-style:none;padding:0;margin:44px 0 28px;display:grid;gap:16px;max-width:36em}ul.plain li{padding-left:34px;position:relative}ul.plain li::before{content:"";position:absolute;left:2px;top:.42em;width:14px;height:7px;border:solid var(--info);border-width:0 0 2.5px 2.5px;transform:rotate(-45deg)}.groups h3{font-size:28px;line-height:1.15;letter-spacing:-.02em}.groups p{color:var(--muted);margin:14px 0 22px}
+.faq{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:56px}.faq h2{font-size:clamp(36px,4.4vw,60px);line-height:1}details{border-bottom:1px solid var(--line)}summary{cursor:pointer;padding:19px 36px 19px 0;font-weight:600;font-size:18px;list-style:none;position:relative}summary::-webkit-details-marker{display:none}summary::after{content:"+";position:absolute;right:6px;top:13px;font:400 26px/1.3 system-ui;color:var(--info)}details[open] summary::after{content:"\\2013"}details p{color:var(--muted);padding:0 36px 20px 0}
+.close .w{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:36px}
+footer .w{display:flex;flex-wrap:wrap;gap:12px 28px;padding-top:32px;padding-bottom:40px;color:var(--muted);font-size:15px}footer span{margin-right:auto}footer a{color:var(--muted)}footer{background:var(--deep)}
+@media (max-width:900px){.find,.how,.two,.faq{grid-template-columns:minmax(0,1fr);gap:44px}section>.w{padding-top:80px;padding-bottom:80px}header a.n.h{display:none}header .w{gap:18px}.mix{width:100%;max-width:520px}}
+@media (max-aspect-ratio:4/5){.walk{height:360vh}.stage img{object-position:50% 50%}.shade{background:linear-gradient(rgba(8,11,16,.9),rgba(8,11,16,.62) 40%,transparent 60%,transparent 74%,rgba(8,11,16,.85))}.scene{justify-content:flex-start;padding-top:96px;padding-bottom:84px}.scene p{font-size:18px;margin:18px 0 22px}.scene .acts{margin-top:auto}.scene:has(.note){padding-bottom:36px}.scene .note{margin:auto 0 18px}.scene .note+.acts{margin-top:0}}
+@media (max-aspect-ratio:4/5) and (max-height:740px){.scene:has(.note) p{display:none}}
+@media (max-width:480px){.w{padding-left:20px;padding-right:20px}.cards{padding-left:20px;padding-right:20px;scroll-padding-left:20px}.find form{flex-wrap:wrap}.find .btn{width:100%}.brand span{display:none}.mix{height:640px}.mix img{border-width:5px;border-radius:20px}.mix img:nth-child(3){top:345px}.mix img:nth-child(4){top:325px}}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{animation:none!important;transition:none!important}.walk{height:auto}.hint,.scene+.scene{display:none!important}}
 """
 
+# The opening: frames of scripts/landing-scene painted on a canvas as the visitor scrolls.
 SCRIPT = """
 (function(){
-var cfg=JSON.parse(document.getElementById('cfg').textContent),note=document.getElementById('note'),text=document.getElementById('note-text'),picks=document.querySelectorAll('.picks button');
-picks.forEach(function(b){b.addEventListener('click',function(){
-  picks.forEach(function(o){o.setAttribute('aria-pressed',String(o===b))});
-  text.textContent=cfg[b.value];note.classList.remove('in');void note.offsetWidth;note.classList.add('in');
-})});
+var doc=document.documentElement,still=matchMedia('(prefers-reduced-motion:reduce)').matches;
+var row=document.querySelector('.cards');
+document.querySelectorAll('.arrows button').forEach(function(b){b.addEventListener('click',function(){row.scrollBy({left:Number(b.value)*row.clientWidth*.7,behavior:still?'auto':'smooth'})})});
+doc.classList.add('js');
+if(still)return;
+var N=__FRAMES__,walk=document.querySelector('.walk'),cv=document.getElementById('walk'),ctx=cv.getContext('2d'),scenes=walk.querySelectorAll('.scene'),hint=walk.querySelector('.hint'),note=walk.querySelector('.note'),drift=document.querySelectorAll('.mix img'),mix=document.querySelector('.mix');
+var tall=matchMedia('(max-aspect-ratio:4/5)').matches,dir=tall?'/static/walk/phone/':'/static/walk/wide/',code=__CODE__[tall?1:0],frames=[],shown=-1,at=0,ticking=false;
+function size(){var d=Math.min(devicePixelRatio||1,2);cv.width=cv.clientWidth*d;cv.height=cv.clientHeight*d;shown=-1}
+function nearest(i){for(var k=0;k<N;k++){if(frames[i-k]&&frames[i-k].ok)return i-k;if(frames[i+k]&&frames[i+k].ok)return i+k}return -1}
+function paint(p){
+  var i=nearest(Math.round(p*(N-1))),b=Math.max(0,Math.min(1,(p-.84)/.1)),key=i+b;
+  if(i<0||key===shown)return;shown=key;
+  var im=frames[i],s=Math.max(cv.width/im.width,cv.height/im.height),w=im.width*s,h=im.height*s,x=(cv.width-w)*(tall?.5:.8),y=(cv.height-h)/2;
+  ctx.drawImage(im,x,y,w,h);
+  if(b>0){ // the phone's camera finds the code
+    var e=1-Math.pow(1-b,3),g=(1-e)*w*.05,l=x+code[0]*w-g,t=y+code[1]*h-g,r=x+code[2]*w+g,o=y+code[3]*h+g,c=(r-l)*.16;
+    ctx.globalAlpha=e;ctx.strokeStyle='#00d4ff';ctx.lineWidth=Math.max(3,w*.0036);ctx.lineCap=ctx.lineJoin='round';ctx.beginPath();
+    [[l,t,1,1],[r,t,-1,1],[r,o,-1,-1],[l,o,1,-1]].forEach(function(q){ctx.moveTo(q[0]+c*q[2],q[1]);ctx.lineTo(q[0],q[1]);ctx.lineTo(q[0],q[1]+c*q[3])});
+    ctx.stroke();ctx.globalAlpha=1;
+  }
+}
+function band(p,a,b,c,d){return p<a||p>d?0:p<b?(p-a)/(b-a):p>c?(d-p)/(d-c):1}
+function show(el,v,shift){el.style.opacity=v;el.style.visibility=v>.02?'visible':'hidden';el.style.transform='translateY('+shift.toFixed(1)+'px)'}
+function frame(){
+  ticking=false;
+  var r=walk.getBoundingClientRect(),want=Math.max(0,Math.min(1,-r.top/(r.height-innerHeight)));
+  at+=(want-at)*.28;if(Math.abs(want-at)<.0008)at=want;
+  if(r.bottom>0){
+    paint(at);
+    var a=band(at,-1,0,.2,.32),b=band(at,.36,.44,.6,.68),c=band(at,.78,.88,2,3),n=Math.max(0,Math.min(1,(at-.88)/.08));
+    show(scenes[0],a,(a-1)*40);show(scenes[1],b,at<.5?(1-b)*40:(b-1)*40);show(scenes[2],c,(1-c)*40);
+    hint.style.opacity=at<.04?1:0;note.style.opacity=n;note.style.transform='translateY('+((1-n)*(1-n)*-34).toFixed(1)+'px)';
+  }
+  var m=mix.getBoundingClientRect();
+  if(m.top<innerHeight&&m.bottom>0){var q=(m.top+m.height/2-innerHeight/2)/innerHeight;drift.forEach(function(d){d.style.transform='translateY('+(q*Number(d.dataset.drift)*Math.min(1,mix.clientWidth/540)).toFixed(1)+'px)'})}
+  if(at!==want)tick();
+}
+function tick(){if(!ticking){ticking=true;requestAnimationFrame(frame)}}
+// Every eighth picture first, so the walk works early; then the ones between.
+var order=[];[8,4,2,1].forEach(function(step){for(var i=0;i<N;i+=step)if(order.indexOf(i)<0)order.push(i)});
+function load(){var i=order.shift();if(i===undefined)return;var im=new Image();frames[i]=im;im.onload=function(){im.ok=true;shown=-1;tick();load()};im.onerror=load;im.src=dir+String(i+1).padStart(3,'0')+'.webp'}
+size();for(var k=0;k<6;k++)load();
+addEventListener('scroll',tick,{passive:true});addEventListener('resize',function(){size();tick()});tick();
 })();
 """
-
-DEMO = ("lights_on", "window_open", "towing_risk", "obstruction")
+FRAMES = 97
+# Where the sticker ends up in the last picture (left, top, right, bottom as shares of it): wide, then phone.
+CODE_AT = [[.607, .142, .930, .892], [.27, .402, .73, .74]]
+DRIFT = {"inbox": -50, "sticker": 70, "add": 90, "web": -80}
 
 
 def _icon(kind: str) -> str:
     return f'<svg class="i" viewBox="0 0 24 24" aria-hidden="true">{ICONS[kind]}</svg>'
 
 
+def _two(lines: tuple) -> str:
+    return "<h2>" + " ".join(f"<span>{_e(line)}</span>" for line in lines) + "</h2>"
+
+
 def home_page(locale: str, nonce: str) -> str:
     t, labels, messages = COPY[locale], ALERT_LABELS[locale], ALERT_MESSAGES[locale]
     app = "/app/"
-    picks = "".join(
-        f'<button type="button" class="{ALERT_TONE[k]}" value="{k}" aria-pressed="{"true" if k == DEMO[0] else "false"}">{_icon(k)}{_e(labels[k])}</button>'
-        for k in DEMO
-    )
     steps = "".join(f"<li><h3>{_e(a)}</h3><p>{_e(b)}</p></li>" for a, b in t["steps"])
-    types = "".join(f'<li class="{ALERT_TONE[k]}">{_icon(k)}{_e(labels[k])}</li>' for k in ALERT_ORDER)
+    cards = "".join(
+        f'<li class="{ALERT_TONE[k]}"><img src="/static/alerts/{k}.webp" width="560" height="700" loading="lazy" alt="">'
+        f'<h3>{_icon(k)}{_e(labels[k])}</h3><p>{_e(messages[k])}</p></li>'
+        for k in ALERT_ORDER
+    )
+    arrows = "".join(
+        f'<button type="button" value="{v}" aria-label="{_e(t[name])}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="{d}"/></svg></button>'
+        for v, name, d in ((-1, "prev", "M19 12H5M11 6l-6 6 6 6"), (1, "next", "M5 12h14M13 6l6 6-6 6"))
+    )
+    shots = "".join(
+        f'<img src="/static/shots/{name}-{locale}.webp" width="520" height="933" loading="lazy" data-drift="{DRIFT[name]}" alt="{_e(alt)}">'
+        for name, alt in t["shots"].items()
+    )
     private = "".join(f"<li>{_e(item.format(days=ALERT_EXPIRY_DAYS))}</li>" for item in t["privacy_items"])
     questions = "".join(f"<details><summary>{_e(q)}</summary><p>{_e(a)}</p></details>" for q, a in t["questions"])
     subject = t["groups_subject"].replace(" ", "%20")
     site = settings.QR_CODE_BASE_URL.rsplit("/", 1)[0]
+    script = SCRIPT.replace("__FRAMES__", str(FRAMES)).replace("__CODE__", json.dumps(CODE_AT))
     return (
         f'<!doctype html><html lang="{t["lang"]}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-        f'<title>{_e(t["title"])}</title><meta name="description" content="{_e(t["description"])}"><meta name="theme-color" content="#1a1d23">'
+        f'<title>{_e(t["title"])}</title><meta name="description" content="{_e(t["description"])}"><meta name="theme-color" content="#0d1016">'
         f'<link rel="canonical" href="{site}/?lang={locale}"><link rel="alternate" hreflang="pt" href="{site}/?lang=pt"><link rel="alternate" hreflang="en" href="{site}/?lang=en">'
         f'<meta property="og:title" content="{_e(t["title"])}"><meta property="og:description" content="{_e(t["description"])}"><meta property="og:type" content="website">'
-        f'<meta property="og:image" content="{site}/app/icon-512.png"><link rel="icon" href="/app/icon-192.png"><link rel="preload" href="/static/space-grotesk-700.woff2" as="font" type="font/woff2" crossorigin>'
+        f'<meta property="og:image" content="{site}/static/share.jpg"><meta name="twitter:card" content="summary_large_image"><link rel="icon" href="/app/icon-192.png"><link rel="preload" href="/static/space-grotesk-700.woff2" as="font" type="font/woff2" crossorigin>'
         f'<style nonce="{nonce}">{CSS}</style></head><body>'
-        f'<header class="w"><a class="brand" href="/?lang={locale}" aria-label="VizinhoAlert">{LOGO}<span>VizinhoAlert</span></a><a class="n h" href="#how">{_e(t["nav_how"])}</a>'
-        f'<a class="n h" href="#faq">{_e(t["nav_faq"])}</a><a class="n" href="/?lang={t["other"]}" hreflang="{t["other"]}">{t["switch"]}</a><a class="btn s" href="{app}">{_e(t["open"])}</a></header><main>'
-        f'<div class="w hero"><div><h1>{_e(t["h1"])}</h1><p class="lead">{_e(t["lead"])}</p><a class="btn" href="{app}">{_e(t["cta"])}</a>'
-        f'<div class="find"><h3>{_e(t["find"])}</h3><p class="muted" id="find-help">{_e(t["find_help"])}</p><form action="/vehicle/find" method="get">'
+        f'<header><div class="w"><a class="brand" href="/?lang={locale}" aria-label="VizinhoAlert">{LOGO}<span>VizinhoAlert</span></a><a class="n h" href="#how">{_e(t["nav_how"])}</a>'
+        f'<a class="n h" href="#faq">{_e(t["nav_faq"])}</a><a class="n" href="/?lang={t["other"]}" hreflang="{t["other"]}">{t["switch"]}</a><a class="btn s" href="{app}">{_e(t["open"])}</a></div></header><main>'
+        f'<div class="walk"><div class="stage"><picture><source media="(max-aspect-ratio:4/5)" srcset="/static/walk/phone/001.webp"><img src="/static/walk/wide/001.webp" alt="" fetchpriority="high"></picture>'
+        f'<canvas id="walk" aria-hidden="true"></canvas><div class="shade"></div>'
+        f'<div class="scene w"><h1>{_e(t["h1"])}</h1><p>{_e(t["lead"])}</p><div class="acts"><a class="btn" href="{app}">{_e(t["cta"])}</a><a href="#find">{_e(t["find_short"])}</a></div></div>'
+        f'<div class="scene w"><div class="big">{_e(t["scene2"])}</div></div>'
+        f'<div class="scene w"><div class="big">{_e(t["scene3"])}</div><p>{_e(t["scene3_sub"])}</p>'
+        f'<div class="note">{LOGO}<b>VizinhoAlert · {_e(t["demo_car"])}<time>{_e(t["demo_now"])}</time></b><span>{_e(messages["lights_on"])}</span></div>'
+        f'<div class="acts"><a class="btn" href="{app}">{_e(t["cta"])}</a></div></div>'
+        f'<div class="hint" aria-hidden="true">{_e(t["hint"])}</div></div></div>'
+        f'<section id="find"><div class="w find">{_two(t["find"])}<div><p class="muted" id="find-help">{_e(t["find_help"])}</p><form action="/vehicle/find" method="get">'
         f'<input name="code" required maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="K7M 4QX" aria-label="{_e(t["find_label"])}" aria-describedby="find-help">'
-        f'<input type="hidden" name="lang" value="{locale}"><button class="btn q">{_e(t["find_go"])}</button></form>'
-        f'<p><a href="/vehicle/find?lang={locale}">{_e(t["find_plate"])}</a></p></div></div>'
-        f'<div class="demo"><div><h3>{_e(t["demo_pick"])}</h3><div class="picks">{picks}</div></div><div><h3>{_e(t["demo_phone"])}</h3>'
-        f'<div class="phone"><div class="clock" aria-hidden="true">18:42</div><div class="note" id="note" role="status">{LOGO}<b>VizinhoAlert · {_e(t["demo_car"])}<time>{_e(t["demo_now"])}</time></b>'
-        f'<span id="note-text">{_e(messages[DEMO[0]])}</span></div></div></div></div></div>'
-        f'<section class="band" id="how"><div class="w how"><div><h2>{_e(t["how"])}</h2><ol class="steps">{steps}</ol></div>'
-        f'<img class="shot" src="/static/app-{locale}.webp" width="780" height="1400" loading="lazy" alt="{_e(t["shot"])}"></div></section>'
-        f'<section><div class="w what"><div><h2>{_e(t["what"])}</h2><p>{_e(t["what_lead"])}</p></div><ul class="types">{types}</ul></div></section>'
-        f'<section class="band"><div class="w two"><div><h2>{_e(t["privacy"])}</h2><ul class="plain">{private}</ul><a href="/privacy?lang={locale}">{_e(t["privacy_link"])}</a></div>'
-        f'<div class="groups"><h2>{_e(t["groups"])}</h2><p>{_e(t["groups_body"])}</p><a class="btn q" href="mailto:{_e(settings.PRIVACY_EMAIL)}?subject={subject}">{_e(t["groups_cta"])}</a></div></div></section>'
-        f'<section id="faq"><div class="w faq"><h2>{_e(t["faq"])}</h2><div>{questions}</div></div></section></main>'
+        f'<input type="hidden" name="lang" value="{locale}"><button class="btn">{_e(t["find_go"])}</button></form>'
+        f'<a href="/vehicle/find?lang={locale}">{_e(t["find_plate"])}</a></div></div></section>'
+        f'<section class="band what"><div class="w head">{_two(t["what"])}<div><p>{_e(t["what_lead"])}</p><div class="arrows">{arrows}</div></div></div><ul class="cards" tabindex="0" aria-label="{_e(" ".join(t["what"]))}">{cards}</ul></section>'
+        f'<section id="how"><div class="w how"><div>{_two(t["how"])}<ol class="steps">{steps}</ol><a class="btn" href="{app}">{_e(t["cta"])}</a></div><div class="mix">{shots}</div></div></section>'
+        f'<section class="band"><div class="w two"><div>{_two(t["privacy"])}<ul class="plain">{private}</ul><a href="/privacy?lang={locale}">{_e(t["privacy_link"])}</a></div>'
+        f'<div class="groups"><h3>{_e(t["groups"])}</h3><p>{_e(t["groups_body"])}</p><a class="btn q" href="mailto:{_e(settings.PRIVACY_EMAIL)}?subject={subject}">{_e(t["groups_cta"])}</a></div></div></section>'
+        f'<section id="faq"><div class="w faq"><h2>{_e(t["faq"])}</h2><div>{questions}</div></div></section>'
+        f'<section class="band close"><div class="w">{_two(t["close"])}<a class="btn" href="{app}">{_e(t["cta"])}</a></div></section></main>'
         f'<footer><div class="w"><span>{_e(t["footer"])}</span><a href="/privacy?lang={locale}">{_e(t["privacy_short"])}</a><a href="mailto:{_e(settings.PRIVACY_EMAIL)}">{_e(settings.PRIVACY_EMAIL)}</a></div></footer>'
-        f'<script type="application/json" id="cfg">{json.dumps({k: messages[k] for k in DEMO}, ensure_ascii=False)}</script><script nonce="{nonce}">{SCRIPT}</script></body></html>'
+        f'<script nonce="{nonce}">{script}</script></body></html>'
     )

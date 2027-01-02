@@ -65,15 +65,15 @@ def render_home(request: Request, lang: Optional[str] = None) -> HTMLResponse:
     return _html(home_page(_locale(request, lang), nonce), nonce)
 
 
-STATIC = Path(__file__).parent / "static"
-STATIC_TYPES = {".woff2": "font/woff2", ".webp": "image/webp"}
+STATIC = Path(__file__).resolve().parent / "static"
+STATIC_TYPES = {".woff2": "font/woff2", ".webp": "image/webp", ".jpg": "image/jpeg"}
 
 
-@router.get("/static/{name}")
+@router.get("/static/{name:path}")
 async def static_file(name: str):
     """The home page's font and pictures."""
-    path = STATIC / name
-    if "/" in name or "\\" in name or path.suffix not in STATIC_TYPES or not path.is_file():
+    path = (STATIC / name).resolve()
+    if not path.is_relative_to(STATIC) or path.suffix not in STATIC_TYPES or not path.is_file():
         raise HTTPException(status_code=404, detail="Not Found")
     return FileResponse(path, media_type=STATIC_TYPES[path.suffix], headers={
         "Cache-Control": "public, max-age=86400", "X-Content-Type-Options": "nosniff",
